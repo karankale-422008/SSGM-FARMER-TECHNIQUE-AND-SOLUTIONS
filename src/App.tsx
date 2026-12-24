@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CompanyAdminDashboard } from './components/admin/CompanyAdminDashboard';
 import { DistributorPOS } from './components/pos/DistributorPOS';
 import { ProductModal } from './components/ProductModal';
+import { useAppStore } from './context/AppStoreContext';
 import { CATEGORIES, PRODUCTS, type CategoryId, type Language, type Product } from './data/products';
 import type { AppPortal } from './types/pos';
 
@@ -26,11 +27,23 @@ function getPortalFromPath(): AppPortal {
 }
 
 export function App() {
+  const { products: liveProducts } = useAppStore();
   const [portal, setPortal] = useState<AppPortal>(getPortalFromPath);
   const [lang, setLang] = useState<Language>('en');
   const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+
+  const syncedProducts = useMemo(() => {
+    const liveMap = new Map(liveProducts.map((lp) => [lp.id, lp]));
+    return PRODUCTS.filter((p) => {
+      const lp = liveMap.get(p.id);
+      return lp ? lp.active : true;
+    }).map((p) => {
+      const lp = liveMap.get(p.id);
+      return lp ? { ...p, mrp: lp.mrp, packing: lp.unit } : p;
+    });
+  }, [liveProducts]);
 
   useEffect(() => {
     const onPopState = () => setPortal(getPortalFromPath());
@@ -39,7 +52,7 @@ export function App() {
   }, []);
 
   const filteredProducts = useMemo(() => {
-    return PRODUCTS.filter((product) => {
+    return syncedProducts.filter((product) => {
       const matchesCategory =
         activeCategory === 'all'
           ? true
@@ -65,11 +78,11 @@ export function App() {
 
       return matchesCategory && haystack.includes(q);
     });
-  }, [activeCategory, searchQuery]);
+  }, [syncedProducts, activeCategory, searchQuery]);
 
   const kitProducts = useMemo(
-    () => PRODUCTS.filter((p) => p.inFourInOneKit),
-    []
+    () => syncedProducts.filter((p) => p.inFourInOneKit),
+    [syncedProducts]
   );
 
   if (portal === 'pos') {
