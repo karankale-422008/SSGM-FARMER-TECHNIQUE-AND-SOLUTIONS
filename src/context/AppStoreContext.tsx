@@ -141,8 +141,13 @@ function fromDbProduct(row: Record<string, unknown>): CatalogProduct {
 }
 
 function toDbDistributor(d: Distributor) {
+  const existing = SEED_DISTRIBUTORS; // keep reference
+  void existing;
   return {
     id: d.id,
+    auth_user_id: d.authUserId ?? null,
+    email: d.email ?? '',
+    profile_completed: Boolean(d.profileCompleted),
     shop_name: d.shopName,
     owner_name: d.ownerName,
     mobile: d.mobile,
@@ -163,6 +168,9 @@ function toDbDistributor(d: Distributor) {
 function fromDbDistributor(row: Record<string, unknown>): Distributor {
   return {
     id: String(row.id),
+    authUserId: row.auth_user_id ? String(row.auth_user_id) : undefined,
+    email: row.email ? String(row.email) : '',
+    profileCompleted: Boolean(row.profile_completed),
     shopName: String(row.shop_name ?? ''),
     ownerName: String(row.owner_name ?? ''),
     mobile: String(row.mobile ?? ''),
@@ -255,6 +263,11 @@ interface AppStoreContextValue {
   deleteProduct: (id: string) => void;
   addDistributor: (dist: Omit<Distributor, 'id' | 'joinedAt'>) => void;
   updateDistributor: (id: string, patch: Partial<Distributor>) => void;
+  upsertDistributorForAuth: (
+    authUserId: string,
+    email: string,
+    data: Omit<Distributor, 'id' | 'joinedAt' | 'authUserId' | 'email'>
+  ) => Promise<Distributor>;
   createBill: (bill: Omit<Bill, 'id' | 'invoiceNo' | 'createdAt'>) => Bill;
   updateBillStatus: (billId: string, status: Bill['paymentStatus'], paidAmount?: number) => void;
   deleteBill: (billId: string) => void;
@@ -415,6 +428,35 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     void supabase.from('ssgm_distributors').update(toDbDistributor(updated)).eq('id', id);
   };
 
+  const upsertDistributorForAuth = async (
+    authUserId: string,
+    email: string,
+    data: Omit<Distributor, 'id' | 'joinedAt' | 'authUserId' | 'email'>
+  ): Promise<Distributor> => {
+    const existing = distributors.find((d) => d.authUserId === authUserId);
+    const record: Distributor = existing
+      ? { ...existing, ...data, authUserId, email, profileCompleted: true }
+      : {
+          ...data,
+          id: `dist-${Date.now()}`,
+          authUserId,
+          email,
+          profileCompleted: true,
+          joinedAt: new Date().toISOString(),
+        };
+
+    setDistributors((prev) =>
+      existing ? prev.map((d) => (d.id === existing.id ? record : d)) : [...prev, record]
+    );
+    setActiveDistributorId(record.id);
+
+    await supabase
+      .from('ssgm_distributors')
+      .upsert(toDbDistributor(record), { onConflict: 'id' });
+
+    return record;
+  };
+
   const createBill = (billInput: Omit<Bill, 'id' | 'invoiceNo' | 'createdAt'>): Bill => {
     const code = Math.random().toString(36).substring(2, 6).toUpperCase();
     const num = Math.floor(100 + Math.random() * 899);
@@ -516,6 +558,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         deleteProduct,
         addDistributor,
         updateDistributor,
+        upsertDistributorForAuth,
         createBill,
         updateBillStatus,
         deleteBill,

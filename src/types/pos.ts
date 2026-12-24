@@ -28,6 +28,9 @@ export interface CatalogProduct {
 
 export interface Distributor {
   id: string;
+  authUserId?: string;
+  email?: string;
+  profileCompleted?: boolean;
   shopName: string;
   ownerName: string;
   mobile: string;

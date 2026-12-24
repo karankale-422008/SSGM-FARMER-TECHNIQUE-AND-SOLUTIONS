@@ -5,6 +5,7 @@ import {
   History,
   Home,
   Lock,
+  LogOut,
   Minus,
   Package,
   Plus,
@@ -17,8 +18,10 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppStore } from '../../context/AppStoreContext';
+import { supabase } from '../../lib/supabase';
 import type { Bill, BillItem, CatalogProduct, PaymentMode, PaymentStatus } from '../../types/pos';
 import { BillDetailModal } from './BillDetailModal';
+import { DistributorAuthGate } from './DistributorAuthGate';
 
 type PosTab = 'home' | 'billing' | 'history' | 'analytics' | 'profile';
 
@@ -26,11 +29,17 @@ const CROPS = ['Onion', 'Grapes', 'Pomegranate', 'Sugarcane', 'Tomato', 'Cotton'
 const PAYMENT_MODES: PaymentMode[] = ['Cash', 'UPI', 'Card', 'Bank Transfer'];
 
 export function DistributorPOS() {
+  return (
+    <DistributorAuthGate>
+      <DistributorPOSInner />
+    </DistributorAuthGate>
+  );
+}
+
+function DistributorPOSInner() {
   const {
     products,
-    distributors,
     activeDistributor,
-    setActiveDistributorId,
     bills,
     createBill,
     updateBillStatus,
@@ -329,6 +338,14 @@ export function DistributorPOS() {
                 {cart.reduce((s, i) => s + i.qty, 0)} • ₹{cartTotal.toLocaleString('en-IN')}
               </button>
             )}
+            <button
+              onClick={() => void supabase.auth.signOut()}
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-800/70 bg-[#0d1e14] px-3 py-1.5 text-[11px] font-bold text-stone-300 transition hover:bg-emerald-900/60 hover:text-white"
+              title="Sign Out"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
           </div>
         </div>
       </div>
@@ -998,43 +1015,11 @@ export function DistributorPOS() {
               <p className="text-xs text-stone-400">
                 {activeDistributor.ownerName} • {activeDistributor.district}, {activeDistributor.state}
               </p>
-
-              {/* Switch Distributor Account (for testing multi-distributor flow) */}
-              <div className="mt-4 w-full max-w-xs">
-                <label className="block text-[10px] font-bold tracking-wider text-emerald-400 uppercase">
-                  Active Distributor Account
-                </label>
-                <select
-                  value={activeDistributor.id}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setActiveDistributorId(nextId);
-                    const found = distributors.find((d) => d.id === nextId);
-                    if (found) {
-                      setProfileDraft({
-                        shopName: found.shopName,
-                        ownerName: found.ownerName,
-                        mobile: found.mobile,
-                        gstNo: found.gstNo,
-                        licenseNo: found.licenseNo,
-                        address: found.address,
-                        state: found.state,
-                        district: found.district,
-                        taluka: found.taluka,
-                        village: found.village,
-                        lowStockThreshold: found.lowStockThreshold,
-                      });
-                    }
-                  }}
-                  className="mt-1.5 w-full rounded-lg border border-emerald-800 bg-[#07120c] px-3 py-2 text-xs font-bold text-white outline-none"
-                >
-                  {distributors.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.shopName} ({d.district})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {activeDistributor.email && (
+                <p className="mt-1 text-[11px] font-semibold text-emerald-400">
+                  {activeDistributor.email}
+                </p>
+              )}
             </div>
 
             {/* Business Details Form */}
