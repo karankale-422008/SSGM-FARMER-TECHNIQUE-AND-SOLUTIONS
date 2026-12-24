@@ -268,7 +268,7 @@ interface AppStoreContextValue {
     email: string,
     data: Omit<Distributor, 'id' | 'joinedAt' | 'authUserId' | 'email'>
   ) => Promise<Distributor>;
-  createBill: (bill: Omit<Bill, 'id' | 'invoiceNo' | 'createdAt'>) => Bill;
+  createBill: (bill: Omit<Bill, 'id' | 'invoiceNo' | 'createdAt'>) => Promise<Bill>;
   updateBillStatus: (billId: string, status: Bill['paymentStatus'], paidAmount?: number) => void;
   deleteBill: (billId: string) => void;
   logCampaign: (campaign: Omit<MessageCampaign, 'id' | 'sentAt'>) => void;
@@ -457,7 +457,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return record;
   };
 
-  const createBill = (billInput: Omit<Bill, 'id' | 'invoiceNo' | 'createdAt'>): Bill => {
+  const createBill = async (billInput: Omit<Bill, 'id' | 'invoiceNo' | 'createdAt'>): Promise<Bill> => {
     const code = Math.random().toString(36).substring(2, 6).toUpperCase();
     const num = Math.floor(100 + Math.random() * 899);
     const newBill: Bill = {
@@ -467,8 +467,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       createdAt: new Date().toISOString(),
     };
 
+    const { error } = await supabase.from('ssgm_bills').insert(toDbBill(newBill));
+    if (error) {
+      throw new Error(error.message);
+    }
+
     setBills((prev) => [newBill, ...prev]);
-    void supabase.from('ssgm_bills').insert(toDbBill(newBill));
 
     // Deduct stock in state & Supabase
     setProducts((prev) =>

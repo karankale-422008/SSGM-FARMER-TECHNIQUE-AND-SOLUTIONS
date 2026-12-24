@@ -155,7 +155,7 @@ function DistributorPOSInner() {
     setReturningSearch('');
   };
 
-  const handleGenerateBill = () => {
+  const handleGenerateBill = async () => {
     if (cart.length === 0) {
       showToast('Add at least one product to the cart');
       return;
@@ -182,34 +182,38 @@ function DistributorPOSInner() {
       total: c.product.mrp * c.qty,
     }));
 
-    const created = createBill({
-      distributorId: activeDistributor.id,
-      distributorName: activeDistributor.shopName,
-      customerName: customerName.trim(),
-      customerMobile: customerMobile.trim(),
-      landAcres: Number(landAcres) || 1,
-      crop,
-      district: district.trim(),
-      taluka: taluka.trim(),
-      village: village.trim(),
-      items,
-      subtotal: cartSubtotal,
-      discount: Number(discount) || 0,
-      total: cartTotal,
-      paidAmount: paidAmt,
-      dueAmount: Math.max(0, cartTotal - paidAmt),
-      paymentMode,
-      paymentStatus,
-    });
+    try {
+      const created = await createBill({
+        distributorId: activeDistributor.id,
+        distributorName: activeDistributor.shopName,
+        customerName: customerName.trim(),
+        customerMobile: customerMobile.trim(),
+        landAcres: Number(landAcres) || 1,
+        crop,
+        district: district.trim(),
+        taluka: taluka.trim(),
+        village: village.trim(),
+        items,
+        subtotal: cartSubtotal,
+        discount: Number(discount) || 0,
+        total: cartTotal,
+        paidAmount: paidAmt,
+        dueAmount: Math.max(0, cartTotal - paidAmt),
+        paymentMode,
+        paymentStatus,
+      });
 
-    setCart([]);
-    setDiscount(0);
-    setCustomerName('');
-    setCustomerMobile('');
-    setLandAcres('');
-    setPartialPaid('');
-    setSelectedBill(created);
-    showToast(`Bill ${created.invoiceNo} saved!`);
+      setCart([]);
+      setDiscount(0);
+      setCustomerName('');
+      setCustomerMobile('');
+      setLandAcres('');
+      setPartialPaid('');
+      setSelectedBill(created);
+      showToast(`Bill ${created.invoiceNo} saved to Supabase!`);
+    } catch (err) {
+      showToast(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save bill');
+    }
   };
 
   // Analytics & History Metrics
