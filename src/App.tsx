@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   Award,
+  Building2,
   CheckCircle2,
   Droplets,
   FlaskConical,
@@ -9,13 +10,19 @@ import {
   PackageCheck,
   Search,
   ShieldCheck,
+  Smartphone,
   Sprout,
+  Store,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { CompanyAdminDashboard } from './components/admin/CompanyAdminDashboard';
+import { DistributorPOS } from './components/pos/DistributorPOS';
 import { ProductModal } from './components/ProductModal';
 import { CATEGORIES, PRODUCTS, type CategoryId, type Language, type Product } from './data/products';
+import type { AppPortal } from './types/pos';
 
 export function App() {
+  const [portal, setPortal] = useState<AppPortal>('storefront');
   const [lang, setLang] = useState<Language>('en');
   const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,6 +64,56 @@ export function App() {
 
   return (
     <div className={`min-h-screen bg-[#f8faf7] text-stone-900 ${lang === 'mr' ? 'marathi-text' : ''}`}>
+      {/* Global Portal Switcher */}
+      <div className="border-b border-emerald-950 bg-[#071f13] px-4 py-2 text-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold tracking-wider text-amber-300 uppercase">
+            SSGM Platform
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              onClick={() => setPortal('storefront')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition ${
+                portal === 'storefront'
+                  ? 'bg-amber-400 text-emerald-950'
+                  : 'bg-emerald-900/60 text-emerald-100 hover:bg-emerald-800'
+              }`}
+            >
+              <Store className="h-3.5 w-3.5" />
+              Farmer Website
+            </button>
+            <button
+              onClick={() => setPortal('pos')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition ${
+                portal === 'pos'
+                  ? 'bg-emerald-500 text-emerald-950'
+                  : 'bg-emerald-900/60 text-emerald-100 hover:bg-emerald-800'
+              }`}
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              Distributor POS
+            </button>
+            <button
+              onClick={() => setPortal('admin')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition ${
+                portal === 'admin'
+                  ? 'bg-white text-emerald-950'
+                  : 'bg-emerald-900/60 text-emerald-100 hover:bg-emerald-800'
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Company Admin
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {portal === 'pos' ? (
+        <DistributorPOS />
+      ) : portal === 'admin' ? (
+        <CompanyAdminDashboard />
+      ) : (
+        <>
       {/* Header */}
       <header className="sticky top-0 z-40 border-b border-emerald-900/10 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
@@ -476,6 +533,8 @@ export function App() {
         lang={lang}
         onClose={() => setSelectedProduct(null)}
       />
+        </>
+      )}
     </div>
   );
 }
