@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { CheckCircle2, LogOut, ShieldAlert, Sprout } from 'lucide-react';
+import { CheckCircle2, Lock, LogOut, Mail, ShieldAlert, Sprout } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAppStore } from '../../context/AppStoreContext';
 import { supabase } from '../../lib/supabase';
@@ -15,6 +15,11 @@ export function DistributorAuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authInfo, setAuthInfo] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authSubmitting, setAuthSubmitting] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [form, setForm] = useState({
@@ -67,6 +72,39 @@ export function DistributorAuthGate({ children }: { children: ReactNode }) {
       setActiveDistributorId(linkedDistributor.id);
     }
   }, [linkedDistributor?.id, setActiveDistributorId]);
+
+  const handleEmailAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthInfo(null);
+    if (!email.trim() || password.length < 6) {
+      setAuthError('Enter a valid email and a password of at least 6 characters.');
+      return;
+    }
+    setAuthSubmitting(true);
+    try {
+      if (authMode === 'signin') {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (error) setAuthError(error.message);
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: `${window.location.origin}/pos` },
+        });
+        if (error) {
+          setAuthError(error.message);
+        } else if (!data.session) {
+          setAuthInfo('Account created! Please check your email inbox to confirm, then sign in.');
+        }
+      }
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);
@@ -156,9 +194,96 @@ export function DistributorAuthGate({ children }: { children: ReactNode }) {
             </div>
           )}
 
+          {authInfo && (
+            <div className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-950/60 p-3 text-xs text-emerald-200">
+              {authInfo}
+            </div>
+          )}
+
+          {/* Sign In / Sign Up Mode Toggle */}
+          <div className="mt-5 grid grid-cols-2 rounded-xl bg-[#07120c] p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('signin');
+                setAuthError(null);
+                setAuthInfo(null);
+              }}
+              className={`rounded-lg py-2 transition ${
+                authMode === 'signin' ? 'bg-emerald-700 text-white' : 'text-stone-400 hover:text-white'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('signup');
+                setAuthError(null);
+                setAuthInfo(null);
+              }}
+              className={`rounded-lg py-2 transition ${
+                authMode === 'signup' ? 'bg-emerald-700 text-white' : 'text-stone-400 hover:text-white'
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+
+          <form onSubmit={handleEmailAuth} className="mt-4 space-y-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-stone-300">Email</label>
+              <div className="relative mt-1">
+                <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-stone-500" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="distributor@example.com"
+                  className="w-full rounded-xl border border-emerald-900/60 bg-[#07120c] py-2.5 pr-3 pl-9 text-xs text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-stone-300">Password</label>
+              <div className="relative mt-1">
+                <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-stone-500" />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Min 6 characters"
+                  className="w-full rounded-xl border border-emerald-900/60 bg-[#07120c] py-2.5 pr-3 pl-9 text-xs text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={authSubmitting}
+              className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-extrabold text-white shadow-lg transition hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {authSubmitting
+                ? 'Please wait...'
+                : authMode === 'signin'
+                  ? 'Sign In to POS'
+                  : 'Create Distributor Account'}
+            </button>
+          </form>
+
+          <div className="my-4 flex items-center gap-3">
+            <div className="h-px flex-1 bg-emerald-900/60" />
+            <span className="text-[11px] font-semibold text-stone-500 uppercase">or</span>
+            <div className="h-px flex-1 bg-emerald-900/60" />
+          </div>
+
           <button
             onClick={handleGoogleSignIn}
-            className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl bg-white py-3.5 text-sm font-bold text-stone-900 shadow-lg transition hover:bg-stone-100"
+            className="flex w-full items-center justify-center gap-3 rounded-xl bg-white py-3 text-sm font-bold text-stone-900 shadow-lg transition hover:bg-stone-100"
           >
             <svg className="h-5 w-5" viewBox="0 0 24 24">
               <path
