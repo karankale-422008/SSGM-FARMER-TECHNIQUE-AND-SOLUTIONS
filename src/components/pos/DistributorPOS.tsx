@@ -116,7 +116,7 @@ export function DistributorPOS() {
     );
   };
 
-  const cartSubtotal = cart.reduce((sum, i) => sum + i.product.price * i.qty, 0);
+  const cartSubtotal = cart.reduce((sum, i) => sum + i.product.mrp * i.qty, 0);
   const cartTotal = Math.max(0, cartSubtotal - (Number(discount) || 0));
 
   // Returning customers for quick auto-fill
@@ -168,9 +168,9 @@ export function DistributorPOS() {
       productName: c.product.name,
       unit: c.product.unit,
       qty: c.qty,
-      price: c.product.price,
-      costPrice: c.product.costPrice,
-      total: c.product.price * c.qty,
+      mrp: c.product.mrp,
+      netRate: c.product.netRate,
+      total: c.product.mrp * c.qty,
     }));
 
     const created = createBill({
@@ -210,11 +210,6 @@ export function DistributorPOS() {
     const totalRevenue = validBills.reduce((s, b) => s + b.total, 0);
     const collected = validBills.reduce((s, b) => s + b.paidAmount, 0);
     const pending = validBills.reduce((s, b) => s + b.dueAmount, 0);
-    const totalCost = validBills.reduce(
-      (s, b) => s + b.items.reduce((isum, i) => isum + i.costPrice * i.qty, 0),
-      0
-    );
-    const profit = Math.max(0, totalRevenue - totalCost);
     const paidCount = validBills.filter((b) => b.paymentStatus === 'Paid').length;
     const pendingCount = validBills.filter((b) => b.dueAmount > 0).length;
     const returnAmt = returnedBills.reduce((s, b) => s + b.total, 0);
@@ -250,7 +245,6 @@ export function DistributorPOS() {
       totalRevenue,
       collected,
       pending,
-      profit,
       paidCount,
       pendingCount,
       returnCount: returnedBills.length,
@@ -408,10 +402,7 @@ export function DistributorPOS() {
                           {p.unit} • {p.category}
                         </p>
                         <p className="mt-1 text-base font-extrabold text-emerald-400">
-                          ₹{p.price.toLocaleString('en-IN')}
-                          <span className="ml-1.5 text-[11px] font-normal text-stone-500 line-through">
-                            ₹{p.mrp}
-                          </span>
+                          MRP ₹{p.mrp.toLocaleString('en-IN')}
                         </p>
                         <p
                           className={`text-[11px] font-semibold ${
@@ -504,7 +495,7 @@ export function DistributorPOS() {
                       <div>
                         <p className="text-xs font-bold text-white">{p.name}</p>
                         <p className="text-[11px] text-emerald-400">
-                          ₹{p.price} • {p.unit} ({p.stock} left)
+                          MRP ₹{p.mrp} • {p.unit} ({p.stock} left)
                         </p>
                       </div>
                       <button
@@ -555,9 +546,9 @@ export function DistributorPOS() {
                           {product.name}
                         </p>
                         <p className="text-[11px] text-stone-400">
-                          {qty} × ₹{product.price} ={' '}
+                          {qty} × ₹{product.mrp} ={' '}
                           <span className="font-bold text-emerald-400">
-                            ₹{(qty * product.price).toLocaleString('en-IN')}
+                            ₹{(qty * product.mrp).toLocaleString('en-IN')}
                           </span>
                         </p>
                       </div>
@@ -877,10 +868,10 @@ export function DistributorPOS() {
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                { label: 'TOTAL REVENUE', val: `₹${metrics.totalRevenue.toLocaleString('en-IN')}`, cls: 'text-white' },
+                { label: 'TOTAL REVENUE (MRP)', val: `₹${metrics.totalRevenue.toLocaleString('en-IN')}`, cls: 'text-white' },
                 { label: 'COLLECTED', val: `₹${metrics.collected.toLocaleString('en-IN')}`, cls: 'text-emerald-400' },
                 { label: 'PENDING', val: `₹${metrics.pending.toLocaleString('en-IN')}`, cls: 'text-rose-400' },
-                { label: 'PROFIT (EST.)', val: `₹${metrics.profit.toLocaleString('en-IN')}`, cls: 'text-emerald-300' },
+                { label: 'AVG BILL VALUE', val: `₹${metrics.avgBill.toLocaleString('en-IN')}`, cls: 'text-emerald-300' },
                 { label: 'TOTAL BILLS', val: metrics.totalBills, cls: 'text-white' },
                 { label: 'PAID BILLS', val: metrics.paidCount, cls: 'text-emerald-400' },
                 { label: 'PENDING BILLS', val: metrics.pendingCount, cls: 'text-amber-300' },

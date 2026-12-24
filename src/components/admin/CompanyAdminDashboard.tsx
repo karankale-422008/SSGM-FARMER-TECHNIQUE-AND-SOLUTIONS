@@ -1,8 +1,11 @@
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   Building2,
+  Calendar,
   CheckCircle2,
+  ChevronRight,
   Download,
   Edit3,
   Eye,
@@ -19,10 +22,11 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useAppStore } from '../../context/AppStoreContext';
-import type { Bill, CatalogProduct, PaymentStatus } from '../../types/pos';
+import type { Bill, CatalogProduct, Distributor, PaymentStatus } from '../../types/pos';
 import { BillDetailModal } from '../pos/BillDetailModal';
 
-type AdminTab = 'analytics' | 'products' | 'distributors' | 'customers' | 'messaging';
+type AdminTab = 'products' | 'distributors' | 'analytics' | 'customers' | 'messaging';
+type PeriodFilter = 'all' | 'today' | 'last30' | 'thisMonth' | 'lastYear' | 'specificMonth' | 'fy';
 
 interface AggregatedCustomer {
   mobile: string;
@@ -66,7 +70,7 @@ const MESSAGE_TEMPLATES: Record<
     Marathi:
       'नमस्कार {name} जी, {last_product} वापरल्यानंतर तुमच्या {crop} पिकाची वाढ कशी आहे? अधिक मार्गदर्शनासाठी संपर्क साधा — SSGM फार्मर टेक्निक अँड सोल्युशन्स.',
     Hinglish:
-      'Hello {name} ji, {last_product} use karne kead aapke {crop} crop ka result kaisa hai? Free guidance ke liye reply karein — SSGM.',
+      'Hello {name} ji, {last_product} use karne ke baad aapke {crop} crop ka result kaisa hai? Free guidance ke liye reply karein — SSGM.',
   },
   Festival: {
     English:
@@ -94,13 +98,54 @@ const MESSAGE_TEMPLATES: Record<
   },
 };
 
-const NAV_ITEMS: { id: AdminTab; label: string; icon: typeof BarChart3 }[] = [
-  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+// Exact requested order: 1. Product, 2. Distributors, 3. Analytics, 4. Customer Bills, 5. Bulk Message
+const NAV_ITEMS: { id: AdminTab; label: string; icon: typeof Package }[] = [
   { id: 'products', label: 'Products', icon: Package },
   { id: 'distributors', label: 'Distributors', icon: Building2 },
-  { id: 'customers', label: 'Customers & Bills', icon: Users },
-  { id: 'messaging', label: 'Bulk Messaging', icon: MessageSquare },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'customers', label: 'Customer Bills', icon: Users },
+  { id: 'messaging', label: 'Bulk Message', icon: MessageSquare },
 ];
+
+function matchesPeriod(
+  dateIso: string,
+  period: PeriodFilter,
+  specificMonth: string,
+  fy: string
+): boolean {
+  if (period === 'all') return true;
+  const d = new Date(dateIso);
+  const now = new Date();
+
+  if (period === 'today') {
+    return (
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate()
+    );
+  }
+  if (period === 'last30') {
+    const diff = now.getTime() - d.getTime();
+    return diff >= 0 && diff <= 30 * 24 * 60 * 60 * 1000;
+  }
+  if (period === 'thisMonth') {
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  }
+  if (period === 'lastYear') {
+    return d.getFullYear() === now.getFullYear() - 1;
+  }
+  if (period === 'specificMonth' && specificMonth) {
+    const [yr, mo] = specificMonth.split('-').map(Number);
+    return d.getFullYear() === yr && d.getMonth() + 1 === mo;
+  }
+  if (period === 'fy') {
+    const startYear = Number(fy.split(' ')[1].split('-')[0]);
+    const fyStart = new Date(startYear, 3, 1); // April 1
+    const fyEnd = new Date(startYear + 1, 2, 31, 23, 59, 59); // March 31
+    return d >= fyStart && d <= fyEnd;
+  }
+  return true;
+}
 
 export function CompanyAdminDashboard() {
   const {
@@ -118,10 +163,16 @@ export function CompanyAdminDashboard() {
     logCampaign,
   } = useAppStore();
 
-  const [tab, setTab] = useState<AdminTab>('analytics');
+  const [tab, setTab] = useState<AdminTab>('products');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
+
+  // Distributor Drill-Down State
+  const [selectedDistributor, setSelectedDistributor] = useState<Distributor | null>(null);
+  const [distPeriod, setDistPeriod] = useState<PeriodFilter>('all');
+  const [distSpecificMonth, setDistSpecificMonth] = useState('2026-12');
+  const [distFy, setDistFy] = useState('FY 2026-27');
 
   // Product Form Modal
   const [editingProduct, setEditingProduct] = useState<CatalogProduct | null>(null);
@@ -131,11 +182,12 @@ export function CompanyAdminDashboard() {
     nameMr: '',
     subtitle: '',
     subtitleMr: '',
+    description: '',
     category: 'growth' as CatalogProduct['category'],
-    unit: '1 L',
+    hsnCode: '3808',
+    unit: '1 Ltr',
     mrp: 1500,
-    price: 1250,
-    costPrice: 800,
+    netRate: 900,
     stock: 50,
     dosage: '',
     dosageMr: '',
@@ -212,35 +264,55 @@ export function CompanyAdminDashboard() {
     return Array.from(map.values());
   }, [bills]);
 
+  // Company-wide Analytics (MRP vs Net Rate = Company Profit)
   const companyStats = useMemo(() => {
     const valid = bills.filter((b) => b.paymentStatus !== 'Returned');
-    const totalRevenue = valid.reduce((s, b) => s + b.total, 0);
-    const totalCollected = valid.reduce((s, b) => s + b.paidAmount, 0);
-    const totalPending = valid.reduce((s, b) => s + b.dueAmount, 0);
-    const totalCost = valid.reduce(
-      (s, b) => s + b.items.reduce((isum, i) => isum + i.costPrice * i.qty, 0),
+    const totalMrpSales = valid.reduce((s, b) => s + b.total, 0);
+    const totalNetRateValue = valid.reduce(
+      (s, b) => s + b.items.reduce((isum, i) => isum + i.netRate * i.qty, 0),
       0
     );
+    const companyProfit = Math.max(0, totalMrpSales - totalNetRateValue);
+    const totalCollected = valid.reduce((s, b) => s + b.paidAmount, 0);
+    const totalPending = valid.reduce((s, b) => s + b.dueAmount, 0);
 
     const byDist = distributors.map((d) => {
       const dbills = valid.filter((b) => b.distributorId === d.id);
+      const mrpSales = dbills.reduce((s, b) => s + b.total, 0);
+      const netValue = dbills.reduce(
+        (s, b) => s + b.items.reduce((isum, i) => isum + i.netRate * i.qty, 0),
+        0
+      );
       const uniqueFarmers = new Set(dbills.map((b) => b.customerMobile)).size;
       return {
         ...d,
         billCount: dbills.length,
-        revenue: dbills.reduce((s, b) => s + b.total, 0),
+        mrpSales,
+        netValue,
+        profit: Math.max(0, mrpSales - netValue),
         collected: dbills.reduce((s, b) => s + b.paidAmount, 0),
         pending: dbills.reduce((s, b) => s + b.dueAmount, 0),
         farmers: uniqueFarmers,
       };
     });
 
-    const byProduct = new Map<string, { qty: number; revenue: number }>();
+    const byProduct = new Map<
+      string,
+      { qty: number; mrpRevenue: number; netValue: number; profit: number }
+    >();
     valid.forEach((b) => {
       b.items.forEach((i) => {
-        const cur = byProduct.get(i.productName) ?? { qty: 0, revenue: 0 };
+        const cur = byProduct.get(i.productName) ?? {
+          qty: 0,
+          mrpRevenue: 0,
+          netValue: 0,
+          profit: 0,
+        };
+        const itemNet = i.netRate * i.qty;
         cur.qty += i.qty;
-        cur.revenue += i.total;
+        cur.mrpRevenue += i.total;
+        cur.netValue += itemNet;
+        cur.profit += Math.max(0, i.total - itemNet);
         byProduct.set(i.productName, cur);
       });
     });
@@ -248,18 +320,63 @@ export function CompanyAdminDashboard() {
     const lowStockProducts = products.filter((p) => p.stock <= 20);
 
     return {
-      totalRevenue,
+      totalMrpSales,
+      totalNetRateValue,
+      companyProfit,
       totalCollected,
       totalPending,
-      totalProfit: Math.max(0, totalRevenue - totalCost),
       totalBills: bills.length,
       totalFarmers: customers.length,
       activeDistributors: distributors.filter((d) => d.active).length,
-      byDist: byDist.sort((a, b) => b.revenue - a.revenue),
-      topProducts: Array.from(byProduct.entries()).sort((a, b) => b[1].revenue - a[1].revenue),
+      byDist: byDist.sort((a, b) => b.mrpSales - a.mrpSales),
+      topProducts: Array.from(byProduct.entries()).sort(
+        (a, b) => b[1].mrpRevenue - a[1].mrpRevenue
+      ),
       lowStockProducts,
     };
   }, [bills, distributors, products, customers.length]);
+
+  // Selected Distributor Filtered Stats (Today, Last 30 Days, Any Month, Last Year, Any FY)
+  const distributorDrilldown = useMemo(() => {
+    if (!selectedDistributor) return null;
+    const distBills = bills.filter(
+      (b) =>
+        b.distributorId === selectedDistributor.id &&
+        b.paymentStatus !== 'Returned' &&
+        matchesPeriod(b.createdAt, distPeriod, distSpecificMonth, distFy)
+    );
+    const mrpSales = distBills.reduce((s, b) => s + b.total, 0);
+    const netValue = distBills.reduce(
+      (s, b) => s + b.items.reduce((isum, i) => isum + i.netRate * i.qty, 0),
+      0
+    );
+    const companyProfit = Math.max(0, mrpSales - netValue);
+    const collected = distBills.reduce((s, b) => s + b.paidAmount, 0);
+    const pending = distBills.reduce((s, b) => s + b.dueAmount, 0);
+    const farmers = new Set(distBills.map((b) => b.customerMobile)).size;
+
+    const prodMap = new Map<string, { qty: number; mrpTotal: number; netTotal: number }>();
+    distBills.forEach((b) => {
+      b.items.forEach((i) => {
+        const cur = prodMap.get(i.productName) ?? { qty: 0, mrpTotal: 0, netTotal: 0 };
+        cur.qty += i.qty;
+        cur.mrpTotal += i.total;
+        cur.netTotal += i.netRate * i.qty;
+        prodMap.set(i.productName, cur);
+      });
+    });
+
+    return {
+      bills: distBills,
+      mrpSales,
+      netValue,
+      companyProfit,
+      collected,
+      pending,
+      farmers,
+      topProducts: Array.from(prodMap.entries()).sort((a, b) => b[1].mrpTotal - a[1].mrpTotal),
+    };
+  }, [selectedDistributor, bills, distPeriod, distSpecificMonth, distFy]);
 
   const filteredBills = useMemo(() => {
     return bills.filter((b) => {
@@ -313,25 +430,32 @@ export function CompanyAdminDashboard() {
       'Crop',
       'Acres',
       'Village',
-      'Total',
+      'MRP Total',
+      'Net Rate Value',
+      'Company Profit',
       'Paid',
       'Due',
       'Status',
     ];
-    const rows = filteredBills.map((b) => [
-      b.invoiceNo,
-      new Date(b.createdAt).toLocaleDateString('en-IN'),
-      `"${b.distributorName}"`,
-      `"${b.customerName}"`,
-      b.customerMobile,
-      b.crop,
-      b.landAcres,
-      `"${b.village || b.district}"`,
-      b.total,
-      b.paidAmount,
-      b.dueAmount,
-      b.paymentStatus,
-    ]);
+    const rows = filteredBills.map((b) => {
+      const netVal = b.items.reduce((s, i) => s + i.netRate * i.qty, 0);
+      return [
+        b.invoiceNo,
+        new Date(b.createdAt).toLocaleDateString('en-IN'),
+        `"${b.distributorName}"`,
+        `"${b.customerName}"`,
+        b.customerMobile,
+        b.crop,
+        b.landAcres,
+        `"${b.village || b.district}"`,
+        b.total,
+        netVal,
+        Math.max(0, b.total - netVal),
+        b.paidAmount,
+        b.dueAmount,
+        b.paymentStatus,
+      ];
+    });
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -350,11 +474,12 @@ export function CompanyAdminDashboard() {
       nameMr: p.nameMr,
       subtitle: p.subtitle,
       subtitleMr: p.subtitleMr,
+      description: p.description,
       category: p.category,
+      hsnCode: p.hsnCode,
       unit: p.unit,
       mrp: p.mrp,
-      price: p.price,
-      costPrice: p.costPrice,
+      netRate: p.netRate,
       stock: p.stock,
       dosage: p.dosage,
       dosageMr: p.dosageMr,
@@ -444,7 +569,6 @@ export function CompanyAdminDashboard() {
 
   return (
     <div className="flex min-h-screen bg-neutral-50 text-neutral-900">
-      {/* Toast */}
       {toast && (
         <div className="fixed top-4 right-4 z-50 flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-950 px-4 py-2.5 text-xs font-medium text-white shadow-lg">
           <CheckCircle2 className="h-4 w-4 text-neutral-300" />
@@ -470,7 +594,10 @@ export function CompanyAdminDashboard() {
             return (
               <button
                 key={item.id}
-                onClick={() => setTab(item.id)}
+                onClick={() => {
+                  setTab(item.id);
+                  if (item.id !== 'distributors') setSelectedDistributor(null);
+                }}
                 className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition ${
                   active
                     ? 'bg-neutral-950 text-white'
@@ -519,6 +646,7 @@ export function CompanyAdminDashboard() {
                     key={item.id}
                     onClick={() => {
                       setTab(item.id);
+                      if (item.id !== 'distributors') setSelectedDistributor(null);
                       setMobileMenuOpen(false);
                     }}
                     className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition ${
@@ -537,9 +665,8 @@ export function CompanyAdminDashboard() {
         </div>
       )}
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Minimal Top Bar */}
         <header className="flex items-center justify-between border-b border-neutral-200 bg-white px-5 py-4 lg:px-8">
           <div className="flex items-center gap-3">
             <button
@@ -560,7 +687,423 @@ export function CompanyAdminDashboard() {
         </header>
 
         <main className="flex-1 p-5 lg:p-8">
-          {/* ==================== 1. ANALYTICS ==================== */}
+          {/* ==================== 1. PRODUCTS ==================== */}
+          {tab === 'products' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-neutral-500">
+                  Manage products, descriptions, Net Rate (company-only), and MRP (shown to farmers &amp; distributors).
+                </p>
+                <button
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setProdForm({
+                      name: '',
+                      nameMr: '',
+                      subtitle: '',
+                      subtitleMr: '',
+                      description: '',
+                      category: 'growth',
+                      hsnCode: '3808',
+                      unit: '1 Ltr',
+                      mrp: 1500,
+                      netRate: 900,
+                      stock: 50,
+                      dosage: '',
+                      dosageMr: '',
+                      image: '/products/grow-xcel-df.jpg',
+                      isResidueFree: false,
+                      inFourInOneKit: false,
+                    });
+                    setIsAddingProduct(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Product
+                </button>
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-500">
+                      <tr>
+                        <th className="p-3.5 font-semibold">Product &amp; Description</th>
+                        <th className="p-3.5 font-semibold">HSN</th>
+                        <th className="p-3.5 font-semibold">Packing</th>
+                        <th className="p-3.5 font-semibold">Net Rate</th>
+                        <th className="p-3.5 font-semibold">MRP</th>
+                        <th className="p-3.5 font-semibold">Margin</th>
+                        <th className="p-3.5 font-semibold">Stock</th>
+                        <th className="p-3.5 font-semibold">Status</th>
+                        <th className="p-3.5 text-right font-semibold">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {products.map((p) => {
+                        const margin = p.mrp - p.netRate;
+                        return (
+                          <tr key={p.id} className="hover:bg-neutral-50">
+                            <td className="max-w-xs p-3.5">
+                              <div className="flex items-start gap-3">
+                                <img
+                                  src={p.image}
+                                  alt={p.name}
+                                  className="h-10 w-10 shrink-0 rounded-md border border-neutral-200 object-cover"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-neutral-950">{p.name}</p>
+                                  <p className="text-[11px] text-neutral-500">{p.nameMr}</p>
+                                  <p className="mt-1 line-clamp-2 text-[11px] text-neutral-400">
+                                    {p.description || p.subtitle}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="p-3.5 text-neutral-500">{p.hsnCode}</td>
+                            <td className="p-3.5 text-neutral-600">{p.unit}</td>
+                            <td className="p-3.5 font-semibold text-neutral-700">₹{p.netRate}</td>
+                            <td className="p-3.5 font-bold text-neutral-950">₹{p.mrp}</td>
+                            <td className="p-3.5 font-semibold text-neutral-800">₹{margin}</td>
+                            <td className="p-3.5 font-semibold">{p.stock}</td>
+                            <td className="p-3.5">
+                              <button
+                                onClick={() => updateProduct(p.id, { active: !p.active })}
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                  p.active
+                                    ? 'bg-neutral-950 text-white'
+                                    : 'bg-neutral-200 text-neutral-600'
+                                }`}
+                              >
+                                {p.active ? 'Active' : 'Hidden'}
+                              </button>
+                            </td>
+                            <td className="p-3.5 text-right">
+                              <div className="inline-flex gap-1.5">
+                                <button
+                                  onClick={() => openEditProduct(p)}
+                                  className="rounded-md border border-neutral-200 p-1.5 text-neutral-700 hover:bg-neutral-100"
+                                  title="Edit"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    deleteProduct(p.id);
+                                    showToast(`Deleted ${p.name}`);
+                                  }}
+                                  className="rounded-md border border-neutral-200 p-1.5 text-neutral-500 hover:bg-neutral-950 hover:text-white"
+                                  title="Delete"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== 2. DISTRIBUTORS (WITH CLICKABLE DRILL-DOWN) ==================== */}
+          {tab === 'distributors' && !selectedDistributor && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-neutral-500">
+                  Click any distributor to inspect Today, Last 30 Days, Monthly, Last Year &amp; FY sales + profit.
+                </p>
+                <button
+                  onClick={() => setIsAddingDist(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Distributor
+                </button>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                {companyStats.byDist.map((d) => (
+                  <div
+                    key={d.id}
+                    onClick={() => setSelectedDistributor(d)}
+                    className="cursor-pointer rounded-xl border border-neutral-200 bg-white p-5 transition hover:border-neutral-900"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="text-sm font-bold text-neutral-950">{d.shopName}</h3>
+                          <ChevronRight className="h-4 w-4 text-neutral-400" />
+                        </div>
+                        <p className="text-xs text-neutral-500">
+                          {d.ownerName} • {d.mobile}
+                        </p>
+                        <p className="mt-1 text-xs text-neutral-400">
+                          {[d.village, d.taluka, d.district].filter(Boolean).join(', ')} • Lic:{' '}
+                          {d.licenseNo || 'N/A'}
+                        </p>
+                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateDistributor(d.id, { active: !d.active });
+                        }}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                          d.active
+                            ? 'bg-neutral-950 text-white'
+                            : 'bg-neutral-200 text-neutral-600'
+                        }`}
+                      >
+                        {d.active ? 'Active' : 'Suspended'}
+                      </button>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-4 gap-2 rounded-lg border border-neutral-100 bg-neutral-50 p-3 text-center text-xs">
+                      <div>
+                        <p className="text-[10px] text-neutral-400">Bills</p>
+                        <p className="font-bold text-neutral-950">{d.billCount}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-neutral-400">MRP Sales</p>
+                        <p className="font-bold text-neutral-950">
+                          ₹{d.mrpSales.toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-neutral-400">Net Value</p>
+                        <p className="font-bold text-neutral-700">
+                          ₹{d.netValue.toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-neutral-400">Co. Profit</p>
+                        <p className="font-bold text-neutral-950">
+                          ₹{d.profit.toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* DISTRIBUTOR DETAIL DRILL-DOWN */}
+          {tab === 'distributors' && selectedDistributor && distributorDrilldown && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  onClick={() => setSelectedDistributor(null)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-100"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back to Distributors
+                </button>
+
+                <button
+                  onClick={() => {
+                    const nextActive = !selectedDistributor.active;
+                    updateDistributor(selectedDistributor.id, { active: nextActive });
+                    setSelectedDistributor({ ...selectedDistributor, active: nextActive });
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                    selectedDistributor.active
+                      ? 'bg-neutral-950 text-white'
+                      : 'bg-neutral-200 text-neutral-700'
+                  }`}
+                >
+                  {selectedDistributor.active ? 'Active Account' : 'Suspended'}
+                </button>
+              </div>
+
+              {/* Distributor Profile Card */}
+              <div className="rounded-xl border border-neutral-200 bg-white p-5">
+                <h3 className="text-base font-bold text-neutral-950">
+                  {selectedDistributor.shopName}
+                </h3>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Owner: {selectedDistributor.ownerName} • Mobile: {selectedDistributor.mobile} •
+                  GST: {selectedDistributor.gstNo || 'N/A'} • License:{' '}
+                  {selectedDistributor.licenseNo || 'N/A'}
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Address: {selectedDistributor.address} (
+                  {[
+                    selectedDistributor.village,
+                    selectedDistributor.taluka,
+                    selectedDistributor.district,
+                    selectedDistributor.state,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                  )
+                </p>
+              </div>
+
+              {/* Time-Period Filter Bar */}
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 bg-white p-4">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500">
+                  <Calendar className="h-4 w-4" />
+                  Period:
+                </span>
+                {[
+                  { id: 'all', label: 'All Time' },
+                  { id: 'today', label: 'Today' },
+                  { id: 'last30', label: 'Last 30 Days' },
+                  { id: 'thisMonth', label: 'This Month' },
+                  { id: 'lastYear', label: 'Last Year' },
+                  { id: 'specificMonth', label: 'Any Month' },
+                  { id: 'fy', label: 'Any FY' },
+                ].map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => setDistPeriod(p.id as PeriodFilter)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      distPeriod === p.id
+                        ? 'bg-neutral-950 text-white'
+                        : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+
+                {distPeriod === 'specificMonth' && (
+                  <input
+                    type="month"
+                    value={distSpecificMonth}
+                    onChange={(e) => setDistSpecificMonth(e.target.value)}
+                    className="rounded-lg border border-neutral-300 px-2.5 py-1 text-xs"
+                  />
+                )}
+
+                {distPeriod === 'fy' && (
+                  <select
+                    value={distFy}
+                    onChange={(e) => setDistFy(e.target.value)}
+                    className="rounded-lg border border-neutral-300 px-2.5 py-1 text-xs"
+                  >
+                    <option value="FY 2026-27">FY 2026-27</option>
+                    <option value="FY 2025-26">FY 2025-26</option>
+                    <option value="FY 2024-25">FY 2024-25</option>
+                  </select>
+                )}
+              </div>
+
+              {/* Period KPIs (MRP vs Net Rate = Company Profit) */}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                {[
+                  { label: 'Bills', val: distributorDrilldown.bills.length },
+                  {
+                    label: 'MRP Sales',
+                    val: `₹${distributorDrilldown.mrpSales.toLocaleString('en-IN')}`,
+                  },
+                  {
+                    label: 'Net Rate Value',
+                    val: `₹${distributorDrilldown.netValue.toLocaleString('en-IN')}`,
+                  },
+                  {
+                    label: 'Company Profit',
+                    val: `₹${distributorDrilldown.companyProfit.toLocaleString('en-IN')}`,
+                  },
+                  {
+                    label: 'Collected',
+                    val: `₹${distributorDrilldown.collected.toLocaleString('en-IN')}`,
+                  },
+                  {
+                    label: 'Farmers',
+                    val: distributorDrilldown.farmers,
+                  },
+                ].map((k) => (
+                  <div
+                    key={k.label}
+                    className="rounded-xl border border-neutral-200 bg-white p-4"
+                  >
+                    <p className="text-[10px] font-semibold tracking-wider text-neutral-400 uppercase">
+                      {k.label}
+                    </p>
+                    <p className="mt-1.5 text-lg font-bold text-neutral-950">{k.val}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Products Sold & Bills in Period */}
+              <div className="grid gap-6 lg:grid-cols-12">
+                <div className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-5">
+                  <h4 className="text-sm font-bold text-neutral-950">Products Sold (Period)</h4>
+                  {distributorDrilldown.topProducts.length === 0 ? (
+                    <p className="mt-4 text-xs text-neutral-400">No sales in selected period.</p>
+                  ) : (
+                    <div className="mt-4 space-y-3">
+                      {distributorDrilldown.topProducts.map(([name, info]) => (
+                        <div
+                          key={name}
+                          className="flex items-center justify-between border-b border-neutral-100 pb-2 text-xs"
+                        >
+                          <div>
+                            <p className="font-semibold text-neutral-950">
+                              {name} ({info.qty})
+                            </p>
+                            <p className="text-[11px] text-neutral-500">
+                              Net: ₹{info.netTotal.toLocaleString('en-IN')} • Profit: ₹
+                              {(info.mrpTotal - info.netTotal).toLocaleString('en-IN')}
+                            </p>
+                          </div>
+                          <span className="font-bold text-neutral-950">
+                            ₹{info.mrpTotal.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-7">
+                  <h4 className="text-sm font-bold text-neutral-950">
+                    Bills in Period ({distributorDrilldown.bills.length})
+                  </h4>
+                  {distributorDrilldown.bills.length === 0 ? (
+                    <p className="mt-4 text-xs text-neutral-400">No bills in selected period.</p>
+                  ) : (
+                    <div className="mt-4 space-y-2">
+                      {distributorDrilldown.bills.map((b) => {
+                        const netVal = b.items.reduce((s, i) => s + i.netRate * i.qty, 0);
+                        return (
+                          <div
+                            key={b.id}
+                            className="flex items-center justify-between rounded-lg border border-neutral-200 p-3 text-xs"
+                          >
+                            <div>
+                              <p className="font-semibold text-neutral-950">
+                                {b.customerName} ({b.invoiceNo})
+                              </p>
+                              <p className="text-[11px] text-neutral-500">
+                                {new Date(b.createdAt).toLocaleDateString('en-IN')} • Net: ₹
+                                {netVal.toLocaleString('en-IN')} • Profit: ₹
+                                {(b.total - netVal).toLocaleString('en-IN')}
+                              </p>
+                            </div>
+                            <button
+                              onClick={() => setSelectedBill(b)}
+                              className="rounded-md bg-neutral-950 px-2.5 py-1 text-[11px] font-semibold text-white"
+                            >
+                              ₹{b.total.toLocaleString('en-IN')}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== 3. ANALYTICS (MRP vs NET RATE = PROFIT) ==================== */}
           {tab === 'analytics' && (
             <div className="space-y-6">
               {companyStats.lowStockProducts.length > 0 && (
@@ -584,24 +1127,24 @@ export function CompanyAdminDashboard() {
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {[
                   {
-                    label: 'Total Revenue',
-                    val: `₹${companyStats.totalRevenue.toLocaleString('en-IN')}`,
+                    label: 'Total MRP Sales',
+                    val: `₹${companyStats.totalMrpSales.toLocaleString('en-IN')}`,
                     sub: `${companyStats.totalBills} total bills`,
                   },
                   {
-                    label: 'Collected',
-                    val: `₹${companyStats.totalCollected.toLocaleString('en-IN')}`,
-                    sub: 'Cash, UPI & Bank',
+                    label: 'Total Net Rate Value',
+                    val: `₹${companyStats.totalNetRateValue.toLocaleString('en-IN')}`,
+                    sub: 'Company base rate across bills',
                   },
                   {
-                    label: 'Pending Dues',
+                    label: 'Company Profit (MRP - Net)',
+                    val: `₹${companyStats.companyProfit.toLocaleString('en-IN')}`,
+                    sub: 'Difference between MRP & Net Rate',
+                  },
+                  {
+                    label: 'Pending Dues / Farmers',
                     val: `₹${companyStats.totalPending.toLocaleString('en-IN')}`,
-                    sub: 'Across all distributors',
-                  },
-                  {
-                    label: 'Farmers Onboarded',
-                    val: companyStats.totalFarmers,
-                    sub: `${companyStats.activeDistributors} active distributors`,
+                    sub: `${companyStats.totalFarmers} farmers onboarded`,
                   },
                 ].map((k) => (
                   <div
@@ -623,29 +1166,33 @@ export function CompanyAdminDashboard() {
                 <div className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-7">
                   <h3 className="flex items-center gap-2 text-sm font-bold text-neutral-950">
                     <TrendingUp className="h-4 w-4 text-neutral-500" />
-                    Distributor Performance
+                    Distributor Performance (MRP vs Net Rate)
                   </h3>
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-neutral-200 text-neutral-500">
                           <th className="pb-2.5 font-semibold">Distributor</th>
-                          <th className="pb-2.5 font-semibold">District</th>
                           <th className="pb-2.5 font-semibold">Bills</th>
-                          <th className="pb-2.5 font-semibold">Farmers</th>
-                          <th className="pb-2.5 font-semibold">Revenue</th>
-                          <th className="pb-2.5 font-semibold">Pending</th>
+                          <th className="pb-2.5 font-semibold">MRP Sales</th>
+                          <th className="pb-2.5 font-semibold">Net Rate</th>
+                          <th className="pb-2.5 font-semibold">Co. Profit</th>
+                          <th className="pb-2.5 font-semibold">Due</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-neutral-100">
                         {companyStats.byDist.map((d) => (
                           <tr key={d.id}>
                             <td className="py-3 font-semibold text-neutral-950">{d.shopName}</td>
-                            <td className="py-3 text-neutral-500">{d.district}</td>
                             <td className="py-3">{d.billCount}</td>
-                            <td className="py-3">{d.farmers}</td>
                             <td className="py-3 font-semibold text-neutral-950">
-                              ₹{d.revenue.toLocaleString('en-IN')}
+                              ₹{d.mrpSales.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-3 text-neutral-600">
+                              ₹{d.netValue.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-3 font-bold text-neutral-950">
+                              ₹{d.profit.toLocaleString('en-IN')}
                             </td>
                             <td className="py-3 text-neutral-600">
                               ₹{d.pending.toLocaleString('en-IN')}
@@ -658,7 +1205,9 @@ export function CompanyAdminDashboard() {
                 </div>
 
                 <div className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-5">
-                  <h3 className="text-sm font-bold text-neutral-950">Top Products</h3>
+                  <h3 className="text-sm font-bold text-neutral-950">
+                    Top Products (MRP vs Profit)
+                  </h3>
                   <div className="mt-4 space-y-3.5">
                     {companyStats.topProducts.map(([name, info]) => (
                       <div key={name}>
@@ -667,7 +1216,8 @@ export function CompanyAdminDashboard() {
                             {name} ({info.qty})
                           </span>
                           <span className="font-semibold text-neutral-950">
-                            ₹{info.revenue.toLocaleString('en-IN')}
+                            MRP ₹{info.mrpRevenue.toLocaleString('en-IN')} • Profit ₹
+                            {info.profit.toLocaleString('en-IN')}
                           </span>
                         </div>
                         <div className="mt-1.5 h-1.5 w-full rounded-full bg-neutral-100">
@@ -676,7 +1226,7 @@ export function CompanyAdminDashboard() {
                             style={{
                               width: `${Math.min(
                                 100,
-                                (info.revenue / (companyStats.totalRevenue || 1)) * 100
+                                (info.mrpRevenue / (companyStats.totalMrpSales || 1)) * 100
                               )}%`,
                             }}
                           />
@@ -689,194 +1239,7 @@ export function CompanyAdminDashboard() {
             </div>
           )}
 
-          {/* ==================== 2. PRODUCTS ==================== */}
-          {tab === 'products' && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-neutral-500">
-                  Pricing, stock, and product visibility are controlled exclusively here and synced to all Distributor POS.
-                </p>
-                <button
-                  onClick={() => {
-                    setEditingProduct(null);
-                    setProdForm({
-                      name: '',
-                      nameMr: '',
-                      subtitle: '',
-                      subtitleMr: '',
-                      category: 'growth',
-                      unit: '1 L',
-                      mrp: 1500,
-                      price: 1250,
-                      costPrice: 800,
-                      stock: 50,
-                      dosage: '',
-                      dosageMr: '',
-                      image: '/products/grow-xcel-df.jpg',
-                      isResidueFree: false,
-                      inFourInOneKit: false,
-                    });
-                    setIsAddingProduct(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800"
-                >
-                  <Plus className="h-4 w-4" />
-                  Add Product
-                </button>
-              </div>
-
-              <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-neutral-200 bg-neutral-50 text-neutral-500">
-                      <tr>
-                        <th className="p-3.5 font-semibold">Product</th>
-                        <th className="p-3.5 font-semibold">Unit</th>
-                        <th className="p-3.5 font-semibold">MRP</th>
-                        <th className="p-3.5 font-semibold">Price</th>
-                        <th className="p-3.5 font-semibold">Cost</th>
-                        <th className="p-3.5 font-semibold">Stock</th>
-                        <th className="p-3.5 font-semibold">Status</th>
-                        <th className="p-3.5 text-right font-semibold">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-neutral-100">
-                      {products.map((p) => (
-                        <tr key={p.id} className="hover:bg-neutral-50">
-                          <td className="p-3.5">
-                            <div className="flex items-center gap-3">
-                              <img
-                                src={p.image}
-                                alt={p.name}
-                                className="h-9 w-9 rounded-md border border-neutral-200 object-cover"
-                              />
-                              <div>
-                                <p className="font-semibold text-neutral-950">{p.name}</p>
-                                <p className="text-[11px] text-neutral-500">{p.nameMr}</p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="p-3.5 text-neutral-600">{p.unit}</td>
-                          <td className="p-3.5 text-neutral-400 line-through">₹{p.mrp}</td>
-                          <td className="p-3.5 font-bold text-neutral-950">₹{p.price}</td>
-                          <td className="p-3.5 text-neutral-600">₹{p.costPrice}</td>
-                          <td className="p-3.5 font-semibold">{p.stock}</td>
-                          <td className="p-3.5">
-                            <button
-                              onClick={() => updateProduct(p.id, { active: !p.active })}
-                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                p.active
-                                  ? 'bg-neutral-950 text-white'
-                                  : 'bg-neutral-200 text-neutral-600'
-                              }`}
-                            >
-                              {p.active ? 'Active' : 'Hidden'}
-                            </button>
-                          </td>
-                          <td className="p-3.5 text-right">
-                            <div className="inline-flex gap-1.5">
-                              <button
-                                onClick={() => openEditProduct(p)}
-                                className="rounded-md border border-neutral-200 p-1.5 text-neutral-700 hover:bg-neutral-100"
-                                title="Edit"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                onClick={() => {
-                                  deleteProduct(p.id);
-                                  showToast(`Deleted ${p.name}`);
-                                }}
-                                className="rounded-md border border-neutral-200 p-1.5 text-neutral-500 hover:bg-neutral-950 hover:text-white"
-                                title="Delete"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ==================== 3. DISTRIBUTORS ==================== */}
-          {tab === 'distributors' && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-neutral-500">
-                  Authorized SSGM distributors ({distributors.length})
-                </p>
-                <button
-                  onClick={() => setIsAddingDist(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800"
-                >
-                  <Plus className="h-4 w-4" />
-                  Add Distributor
-                </button>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                {companyStats.byDist.map((d) => (
-                  <div
-                    key={d.id}
-                    className="rounded-xl border border-neutral-200 bg-white p-5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-sm font-bold text-neutral-950">{d.shopName}</h3>
-                        <p className="text-xs text-neutral-500">
-                          {d.ownerName} • {d.mobile}
-                        </p>
-                        <p className="mt-1 text-xs text-neutral-400">
-                          {[d.village, d.taluka, d.district].filter(Boolean).join(', ')} • Lic:{' '}
-                          {d.licenseNo || 'N/A'}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => updateDistributor(d.id, { active: !d.active })}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-                          d.active
-                            ? 'bg-neutral-950 text-white'
-                            : 'bg-neutral-200 text-neutral-600'
-                        }`}
-                      >
-                        {d.active ? 'Active' : 'Suspended'}
-                      </button>
-                    </div>
-
-                    <div className="mt-4 grid grid-cols-4 gap-2 rounded-lg border border-neutral-100 bg-neutral-50 p-3 text-center text-xs">
-                      <div>
-                        <p className="text-[10px] text-neutral-400">Bills</p>
-                        <p className="font-bold text-neutral-950">{d.billCount}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-neutral-400">Farmers</p>
-                        <p className="font-bold text-neutral-950">{d.farmers}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-neutral-400">Revenue</p>
-                        <p className="font-bold text-neutral-950">
-                          ₹{d.revenue.toLocaleString('en-IN')}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-neutral-400">Due</p>
-                        <p className="font-bold text-neutral-600">
-                          ₹{d.pending.toLocaleString('en-IN')}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ==================== 4. CUSTOMERS & BILLS ==================== */}
+          {/* ==================== 4. CUSTOMER BILLS ==================== */}
           {tab === 'customers' && (
             <div className="space-y-6">
               <div className="rounded-xl border border-neutral-200 bg-white p-5">
@@ -906,7 +1269,7 @@ export function CompanyAdminDashboard() {
                         <th className="pb-2.5 font-semibold">Location</th>
                         <th className="pb-2.5 font-semibold">Crop &amp; Land</th>
                         <th className="pb-2.5 font-semibold">Distributor</th>
-                        <th className="pb-2.5 font-semibold">Spent</th>
+                        <th className="pb-2.5 font-semibold">Spent (MRP)</th>
                         <th className="pb-2.5 font-semibold">Due</th>
                       </tr>
                     </thead>
@@ -985,59 +1348,63 @@ export function CompanyAdminDashboard() {
                 </div>
 
                 <div className="mt-4 space-y-2">
-                  {filteredBills.map((b) => (
-                    <div
-                      key={b.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 p-3.5 hover:bg-neutral-50"
-                    >
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-neutral-950">
-                            {b.customerName}
-                          </span>
-                          <span className="text-xs text-neutral-500">({b.invoiceNo})</span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              b.paymentStatus === 'Paid'
-                                ? 'bg-neutral-950 text-white'
-                                : 'bg-neutral-200 text-neutral-800'
-                            }`}
-                          >
-                            {b.paymentStatus}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-xs text-neutral-500">
-                          {b.distributorName} • {b.crop} ({b.landAcres} ac) •{' '}
-                          {new Date(b.createdAt).toLocaleDateString('en-IN')}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <div className="text-right">
-                          <p className="text-sm font-bold text-neutral-950">
-                            ₹{b.total.toLocaleString('en-IN')}
+                  {filteredBills.map((b) => {
+                    const netVal = b.items.reduce((s, i) => s + i.netRate * i.qty, 0);
+                    return (
+                      <div
+                        key={b.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 p-3.5 hover:bg-neutral-50"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold text-neutral-950">
+                              {b.customerName}
+                            </span>
+                            <span className="text-xs text-neutral-500">({b.invoiceNo})</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                b.paymentStatus === 'Paid'
+                                  ? 'bg-neutral-950 text-white'
+                                  : 'bg-neutral-200 text-neutral-800'
+                              }`}
+                            >
+                              {b.paymentStatus}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-neutral-500">
+                            {b.distributorName} • {b.crop} ({b.landAcres} ac) • Net Rate: ₹
+                            {netVal.toLocaleString('en-IN')} • Profit: ₹
+                            {Math.max(0, b.total - netVal).toLocaleString('en-IN')}
                           </p>
-                          {b.dueAmount > 0 && (
-                            <p className="text-[11px] font-medium text-neutral-500">
-                              Due ₹{b.dueAmount.toLocaleString('en-IN')}
-                            </p>
-                          )}
                         </div>
-                        <button
-                          onClick={() => setSelectedBill(b)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-neutral-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          View
-                        </button>
+                        <div className="flex items-center gap-4">
+                          <div className="text-right">
+                            <p className="text-sm font-bold text-neutral-950">
+                              ₹{b.total.toLocaleString('en-IN')}
+                            </p>
+                            {b.dueAmount > 0 && (
+                              <p className="text-[11px] font-medium text-neutral-500">
+                                Due ₹{b.dueAmount.toLocaleString('en-IN')}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            onClick={() => setSelectedBill(b)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-neutral-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
           )}
 
-          {/* ==================== 5. BULK MESSAGING ==================== */}
+          {/* ==================== 5. BULK MESSAGE ==================== */}
           {tab === 'messaging' && (
             <div className="grid gap-6 lg:grid-cols-12">
               <div className="space-y-4 rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-7">
@@ -1280,11 +1647,47 @@ export function CompanyAdminDashboard() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-neutral-600">Unit</label>
+                <label className="block text-[11px] font-semibold text-neutral-600">Packing</label>
                 <input
                   type="text"
                   value={prodForm.unit}
                   onChange={(e) => setProdForm((p) => ({ ...p, unit: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600">HSN Code</label>
+                <input
+                  type="text"
+                  value={prodForm.hsnCode}
+                  onChange={(e) => setProdForm((p) => ({ ...p, hsnCode: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600">Net Rate (₹)</label>
+                <input
+                  type="number"
+                  value={prodForm.netRate}
+                  onChange={(e) => setProdForm((p) => ({ ...p, netRate: Number(e.target.value) }))}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600">MRP (₹)</label>
+                <input
+                  type="number"
+                  value={prodForm.mrp}
+                  onChange={(e) => setProdForm((p) => ({ ...p, mrp: Number(e.target.value) }))}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600">Stock</label>
+                <input
+                  type="number"
+                  value={prodForm.stock}
+                  onChange={(e) => setProdForm((p) => ({ ...p, stock: Number(e.target.value) }))}
                   className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -1306,43 +1709,15 @@ export function CompanyAdminDashboard() {
                   <option value="protection">Crop Protection</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-neutral-600">MRP (₹)</label>
-                <input
-                  type="number"
-                  value={prodForm.mrp}
-                  onChange={(e) => setProdForm((p) => ({ ...p, mrp: Number(e.target.value) }))}
-                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-[11px] font-semibold text-neutral-600">
-                  Selling Price (₹)
+                  Product Description
                 </label>
-                <input
-                  type="number"
-                  value={prodForm.price}
-                  onChange={(e) => setProdForm((p) => ({ ...p, price: Number(e.target.value) }))}
-                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-neutral-600">Cost Price (₹)</label>
-                <input
-                  type="number"
-                  value={prodForm.costPrice}
-                  onChange={(e) =>
-                    setProdForm((p) => ({ ...p, costPrice: Number(e.target.value) }))
-                  }
-                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-neutral-600">Stock</label>
-                <input
-                  type="number"
-                  value={prodForm.stock}
-                  onChange={(e) => setProdForm((p) => ({ ...p, stock: Number(e.target.value) }))}
+                <textarea
+                  rows={3}
+                  value={prodForm.description}
+                  onChange={(e) => setProdForm((p) => ({ ...p, description: e.target.value }))}
+                  placeholder="Key benefits, active ingredients, and crop usage..."
                   className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
                 />
               </div>

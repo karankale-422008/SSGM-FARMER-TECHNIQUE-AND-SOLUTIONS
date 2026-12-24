@@ -6,9 +6,11 @@ export interface Product {
   id: string;
   slug: string;
   image: string;
-  category: Exclude<CategoryId, 'all'>;
+  category: Exclude<CategoryId, 'all' | 'kit'>;
   inFourInOneKit?: boolean;
   isResidueFree?: boolean;
+  packing: string;
+  mrp: number;
   name: {
     en: string;
     mr: string;
@@ -40,7 +42,7 @@ export interface Product {
 }
 
 export const CATEGORIES: { id: CategoryId; label: { en: string; mr: string } }[] = [
-  { id: 'all', label: { en: 'All Products (11)', mr: 'सर्व उत्पादने (११)' } },
+  { id: 'all', label: { en: 'All Products (15)', mr: 'सर्व उत्पादने (१५)' } },
   { id: 'kit', label: { en: '4-in-1 Kit', mr: '४ इन १ किट' } },
   { id: 'soil', label: { en: 'Soil & pH Health', mr: 'माती व pH सुधारक' } },
   { id: 'growth', label: { en: 'Root & Growth', mr: 'मुळे व पीक वाढ' } },
@@ -55,6 +57,8 @@ export const PRODUCTS: Product[] = [
     image: '/products/grow-xcel-df.jpg',
     category: 'growth',
     inFourInOneKit: true,
+    packing: '1 Ltr',
+    mrp: 1250,
     name: {
       en: 'Grow Xcel DF',
       mr: 'ग्रो एक्सेल DF',
@@ -94,6 +98,8 @@ export const PRODUCTS: Product[] = [
     image: '/products/geo-magic.jpg',
     category: 'growth',
     inFourInOneKit: true,
+    packing: '5 Ltr',
+    mrp: 2130,
     name: {
       en: 'Geo Magic',
       mr: 'जिओ मॅजिक',
@@ -135,6 +141,8 @@ export const PRODUCTS: Product[] = [
     image: '/products/rebirth.jpg',
     category: 'soil',
     inFourInOneKit: true,
+    packing: '5 Ltr',
+    mrp: 2485,
     name: {
       en: 'Rebirth',
       mr: 'रिबर्थ',
@@ -180,6 +188,8 @@ export const PRODUCTS: Product[] = [
     image: '/products/sparkle-gold.jpg',
     category: 'fruit',
     inFourInOneKit: true,
+    packing: '5 Ltr',
+    mrp: 2885,
     name: {
       en: 'Sparkle Gold',
       mr: 'स्पार्कल गोल्ड',
@@ -218,6 +228,8 @@ export const PRODUCTS: Product[] = [
     slug: 'relax',
     image: '/products/relax.jpg',
     category: 'fruit',
+    packing: '1 Ltr',
+    mrp: 2265,
     name: {
       en: 'Relax (Extra Shine)',
       mr: 'रिलॅक्स (एक्स्ट्रा शाईन)',
@@ -266,6 +278,8 @@ export const PRODUCTS: Product[] = [
     slug: 'answer-plus',
     image: '/products/answer-plus.jpg',
     category: 'growth',
+    packing: '1 Ltr',
+    mrp: 1305,
     name: {
       en: 'Answer Plus',
       mr: 'अॅन्सर प्लस',
@@ -307,6 +321,8 @@ export const PRODUCTS: Product[] = [
     image: '/products/berry-expert.jpg',
     category: 'fruit',
     isResidueFree: true,
+    packing: '1 Ltr',
+    mrp: 3595,
     name: {
       en: 'Berry Expert',
       mr: 'बेरी एक्सपर्ट',
@@ -345,6 +361,8 @@ export const PRODUCTS: Product[] = [
     slug: 'anti-virus',
     image: '/products/anti-virus.jpg',
     category: 'protection',
+    packing: '1 Ltr',
+    mrp: 2015,
     name: {
       en: 'Anti Virus',
       mr: 'अॅन्टी व्हायरस',
@@ -383,6 +401,8 @@ export const PRODUCTS: Product[] = [
     slug: 'bhumilabh',
     image: '/products/bhumilabh.jpg',
     category: 'soil',
+    packing: '5 Ltr',
+    mrp: 2265,
     name: {
       en: 'Bhumilabh',
       mr: 'भुमीलाभ',
@@ -423,6 +443,8 @@ export const PRODUCTS: Product[] = [
     slug: 'anta-df',
     image: '/products/anta-df.jpg',
     category: 'protection',
+    packing: '1 Ltr',
+    mrp: 1535,
     name: {
       en: 'Anta DF',
       mr: 'अॅन्टा DF',
@@ -463,6 +485,8 @@ export const PRODUCTS: Product[] = [
     slug: 'divider',
     image: '/products/divider.jpg',
     category: 'fruit',
+    packing: '1 Ltr',
+    mrp: 2100,
     name: {
       en: 'Divider',
       mr: 'डिव्हाईडर',
@@ -494,6 +518,166 @@ export const PRODUCTS: Product[] = [
     crops: {
       en: ['Grapes (First Dipping & Bunch Elongation Stage)'],
       mr: ['द्राक्षे (पहिली डिपींग व घड लांबीची अवस्था)'],
+    },
+  },
+  {
+    id: 'root-more',
+    slug: 'root-more',
+    image: '/products/root-more.jpg',
+    category: 'soil',
+    packing: '500 gm (Pouch)',
+    mrp: 575,
+    name: {
+      en: 'Root More (Humic Acid)',
+      mr: 'रूट मोअर (ह्युमिक अॅसिड)',
+    },
+    subtitle: {
+      en: 'Concentrated Humic Acid for Rapid White Root Expansion',
+      mr: 'पांढऱ्या मुळ्यांच्या वेगवान वाढीसाठी ह्युमिक अॅसिड',
+    },
+    applicationType: {
+      en: 'Drip / Soil Drenching',
+      mr: 'ड्रिप / जमिनीतून वापर',
+    },
+    dosage: {
+      en: '500 gm per acre via drip irrigation or soil drenching.',
+      mr: 'एकरी ५०० ग्रॅम ड्रिपद्वारे किंवा आळवणीद्वारे द्यावे.',
+    },
+    benefits: {
+      en: [
+        'Stimulates dense white root proliferation and strong root zone establishment.',
+        'Improves soil structure, water retention, and cation exchange capacity (CEC).',
+        'Enhances uptake of soil-bound phosphorus and micronutrients.',
+      ],
+      mr: [
+        'जमिनीमध्ये पांढऱ्या मुळ्यांची दाट व मजबूत वाढ करते.',
+        'मातीची पाणी धरून ठेवण्याची क्षमता व सुपीकता वाढवते.',
+        'जमिनीतील स्फुरद व सूक्ष्म अन्नद्रव्यांचे शोषण सुधारते.',
+      ],
+    },
+    crops: {
+      en: ['Onion', 'Grapes', 'Pomegranate', 'Vegetables', 'All Crops'],
+      mr: ['कांदा', 'द्राक्षे', 'डाळिंब', 'भाजीपाला', 'सर्व पिके'],
+    },
+  },
+  {
+    id: 'runner',
+    slug: 'runner',
+    image: '/products/runner.jpg',
+    category: 'growth',
+    packing: '500 gm',
+    mrp: 1035,
+    name: {
+      en: 'Runner (Amino Acid)',
+      mr: 'रनर (अमिनो अॅसिड)',
+    },
+    subtitle: {
+      en: 'High-Purity Amino Acid Powder for Berry Weight & Vigorous Growth',
+      mr: 'मण्यांचे वजन व जोमदार वाढीसाठी अमिनो अॅसिड पावडर',
+    },
+    applicationType: {
+      en: 'Drip Irrigation / Foliar Spray',
+      mr: 'ड्रिप व फवारणीद्वारे वापर',
+    },
+    dosage: {
+      en: 'Drip: 500 gm per acre in 200 L water (ideal with 1 L Relax for grape berry weight).',
+      mr: 'ड्रिपद्वारे: एकरी ५०० ग्रॅम २०० लिटर पाण्यात (द्राक्ष मण्यांच्या वजनासाठी १ लिटर रिलॅक्स सोबत उत्तम).',
+    },
+    benefits: {
+      en: [
+        'Provides ready-to-assimilate amino acids that boost protein synthesis and crop vigor.',
+        'Works synergistically with Relax via drip to increase grape berry weight and prevent water berry.',
+        'Helps crops recover rapidly from abiotic stress, heat, or transplant shock.',
+      ],
+      mr: [
+        'पिकाला तात्काळ उपलब्ध होणारे अमिनो अॅसिड देऊन जोमदार वाढ घडवते.',
+        'रिलॅक्स सोबत ड्रिपद्वारे वापरल्यास द्राक्षमण्यांचे वजन वाढते आणि वॉटर बेरीवर फायदा होतो.',
+        'तापमान व ताणापासून पिकाचे संरक्षण करून लवकर सावरण्यास मदत करते.',
+      ],
+    },
+    crops: {
+      en: ['Grapes', 'Pomegranate', 'Tomato', 'Banana', 'All Crops'],
+      mr: ['द्राक्षे', 'डाळिंब', 'टोमॅटो', 'केळी', 'सर्व पिके'],
+    },
+  },
+  {
+    id: 'power-crop',
+    slug: 'power-crop',
+    image: '/products/power-crop.jpg',
+    category: 'growth',
+    packing: '250 ml',
+    mrp: 650,
+    name: {
+      en: 'Power Crop',
+      mr: 'पॉवर क्रॉप (पॉवर पीक)',
+    },
+    subtitle: {
+      en: 'Bio-Stimulant for Onion Bulb Sizing, Branching & Yield',
+      mr: 'कांदा पोषण, नवीन फांद्या व भरघोस उत्पादनासाठी बायोस्टिम्युलंट',
+    },
+    applicationType: {
+      en: 'Foliar Spray / Drip',
+      mr: 'फवारणी व ड्रिपद्वारे वापर',
+    },
+    dosage: {
+      en: 'Foliar Spray: 1.5 to 2 ml per liter of water.',
+      mr: 'फवारणीद्वारे: प्रति लिटर पाण्यात १.५ ते २ मि.ली.',
+    },
+    benefits: {
+      en: [
+        'Specially formulated bio-stimulant for uniform onion bulb sizing, weight, and storage quality.',
+        'Strengthens root development and enhances productive branching and flower setting.',
+        'Improves chlorophyll density and overall yield across horticulture and vegetable crops.',
+      ],
+      mr: [
+        'कांद्याचा आकार, वजन व टिकाऊपणा वाढविण्यासाठी विशेष बायोस्टिम्युलंट.',
+        'मजबूत मूळ विकास, नवीन फांद्यांची वाढ आणि उत्तम फळधारणा घडवते.',
+        'पानांची हिरवळ वाढवून भरघोस उत्पादन मिळवून देते.',
+      ],
+    },
+    crops: {
+      en: ['Onion', 'Garlic', 'Grapes', 'Vegetables', 'All Crops'],
+      mr: ['कांदा', 'लसूण', 'द्राक्षे', 'भाजीपाला', 'सर्व पिके'],
+    },
+  },
+  {
+    id: 'krushi-kranti',
+    slug: 'krushi-kranti',
+    image: '/products/krushi-kranti.jpg',
+    category: 'soil',
+    packing: '2 Ltr',
+    mrp: 705,
+    name: {
+      en: 'Krushi Kranti',
+      mr: 'कृषी क्रांती',
+    },
+    subtitle: {
+      en: 'Soil Application Booster for Root Strength & Fruit Setting',
+      mr: 'मजबूत मुळे व उत्तम फळधारणेसाठी जमिनीतून वापरण्याचे उत्पादन',
+    },
+    applicationType: {
+      en: 'Soil / Drip Application Only',
+      mr: 'फक्त जमिनीतून / ड्रिपद्वारे वापर',
+    },
+    dosage: {
+      en: '2 Liters per acre via drip irrigation or soil drenching.',
+      mr: 'एकरी २ लिटर ड्रिपद्वारे किंवा जमिनीतून द्यावे.',
+    },
+    benefits: {
+      en: [
+        'Promotes robust root development and deeper soil anchoring.',
+        'Enhances new vegetative branching and uniform flower-to-fruit setting.',
+        'Improves soil microbial activity and fertilizer use efficiency.',
+      ],
+      mr: [
+        'जमिनीमध्ये मजबूत मूळ विकास घडवून आणते.',
+        'नवीन फांद्यांची वाढ आणि उत्तम फळधारणा होण्यास मदत करते.',
+        'जमिनीतील जिवाणूंची कार्यक्षमता व खतांची उपलब्धता वाढवते.',
+      ],
+    },
+    crops: {
+      en: ['Grapes', 'Sugarcane', 'Onion', 'Pomegranate', 'Vegetables'],
+      mr: ['द्राक्षे', 'ऊस', 'कांदा', 'डाळिंब', 'भाजीपाला'],
     },
   },
 ];

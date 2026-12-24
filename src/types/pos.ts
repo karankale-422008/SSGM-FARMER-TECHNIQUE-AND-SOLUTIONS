@@ -11,14 +11,15 @@ export interface CatalogProduct {
   nameMr: string;
   subtitle: string;
   subtitleMr: string;
+  description: string;
   category: Exclude<CategoryId, 'all' | 'kit'>;
   inFourInOneKit?: boolean;
   isResidueFree?: boolean;
   image: string;
+  hsnCode: string;
   unit: string;
   mrp: number;
-  price: number;
-  costPrice: number;
+  netRate: number;
   stock: number;
   active: boolean;
   dosage: string;
@@ -48,8 +49,8 @@ export interface BillItem {
   productName: string;
   unit: string;
   qty: number;
-  price: number;
-  costPrice: number;
+  mrp: number;
+  netRate: number;
   total: number;
 }
 

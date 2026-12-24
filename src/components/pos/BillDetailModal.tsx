@@ -28,7 +28,7 @@ export function BillDetailModal({
 
   const handleWhatsApp = () => {
     const itemsText = bill.items
-      .map((i) => `• ${i.productName} (${i.qty} x ₹${i.price}) = ₹${i.total}`)
+      .map((i) => `• ${i.productName} (${i.qty} x ₹${i.mrp}) = ₹${i.total}`)
       .join('\n');
     const msg =
       `*SSGM Farmer Technique & Solutions*\n` +
@@ -120,7 +120,7 @@ export function BillDetailModal({
                   <span className="text-stone-200">
                     {item.productName}{' '}
                     <span className="text-stone-400">
-                      ({item.qty} × ₹{item.price})
+                      ({item.qty} × ₹{item.mrp})
                     </span>
                   </span>
                   <span className="font-bold text-white">₹{item.total.toLocaleString('en-IN')}</span>

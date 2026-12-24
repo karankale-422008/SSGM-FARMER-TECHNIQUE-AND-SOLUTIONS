@@ -2,28 +2,35 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { PRODUCTS } from '../data/products';
 import type { Bill, CatalogProduct, Distributor, MessageCampaign } from '../types/pos';
 
-const STORAGE_KEY = 'ssgm_platform_state_v1';
+const STORAGE_KEY = 'ssgm_platform_state_v2';
 
-const DEFAULT_PRICING: Record<string, { unit: string; mrp: number; price: number; costPrice: number; stock: number }> = {
-  'grow-xcel-df': { unit: '5 L', mrp: 2200, price: 1850, costPrice: 1200, stock: 65 },
-  'geo-magic': { unit: '5 L', mrp: 2100, price: 1750, costPrice: 1120, stock: 54 },
-  rebirth: { unit: '5 L', mrp: 2400, price: 1950, costPrice: 1250, stock: 80 },
-  'sparkle-gold': { unit: '5 L', mrp: 2450, price: 2000, costPrice: 1200, stock: 99 },
-  relax: { unit: '1 L', mrp: 1450, price: 1250, costPrice: 800, stock: 42 },
-  'answer-plus': { unit: '1 L', mrp: 1150, price: 980, costPrice: 620, stock: 75 },
-  'berry-expert': { unit: '1 L', mrp: 1800, price: 1550, costPrice: 980, stock: 38 },
-  'anti-virus': { unit: '1 L', mrp: 1300, price: 1100, costPrice: 700, stock: 50 },
-  bhumilabh: { unit: '5 L', mrp: 1950, price: 1650, costPrice: 1050, stock: 60 },
-  'anta-df': { unit: '1 L', mrp: 1400, price: 1180, costPrice: 740, stock: 46 },
-  divider: { unit: '1 L', mrp: 1650, price: 1420, costPrice: 900, stock: 33 },
+const PRICE_LIST_META: Record<
+  string,
+  { hsnCode: string; unit: string; netRate: number; mrp: number; stock: number }
+> = {
+  'grow-xcel-df': { hsnCode: '3808', unit: '1 Ltr', netRate: 628, mrp: 1250, stock: 65 },
+  'geo-magic': { hsnCode: '3808', unit: '5 Ltr', netRate: 1395, mrp: 2130, stock: 54 },
+  rebirth: { hsnCode: '3105', unit: '5 Ltr', netRate: 1585, mrp: 2485, stock: 80 },
+  'sparkle-gold': { hsnCode: '3808', unit: '5 Ltr', netRate: 1885, mrp: 2885, stock: 99 },
+  relax: { hsnCode: '3808', unit: '1 Ltr', netRate: 1290, mrp: 2265, stock: 42 },
+  'answer-plus': { hsnCode: '3808', unit: '1 Ltr', netRate: 812, mrp: 1305, stock: 75 },
+  'berry-expert': { hsnCode: '3808', unit: '1 Ltr', netRate: 2262, mrp: 3595, stock: 38 },
+  'anti-virus': { hsnCode: '3808', unit: '1 Ltr', netRate: 968, mrp: 2015, stock: 50 },
+  bhumilabh: { hsnCode: '3808', unit: '5 Ltr', netRate: 1485, mrp: 2265, stock: 60 },
+  'anta-df': { hsnCode: '3808', unit: '1 Ltr', netRate: 1005, mrp: 1535, stock: 46 },
+  divider: { hsnCode: '3808', unit: '1 Ltr', netRate: 1095, mrp: 2100, stock: 33 },
+  'root-more': { hsnCode: '3808', unit: '500 gm (Pouch)', netRate: 245, mrp: 575, stock: 90 },
+  runner: { hsnCode: '3808', unit: '500 gm', netRate: 545, mrp: 1035, stock: 70 },
+  'power-crop': { hsnCode: '3808', unit: '250 ml', netRate: 320, mrp: 650, stock: 85 },
+  'krushi-kranti': { hsnCode: '3808', unit: '2 Ltr', netRate: 350, mrp: 705, stock: 48 },
 };
 
 const INITIAL_PRODUCTS: CatalogProduct[] = PRODUCTS.map((p) => {
-  const pricing = DEFAULT_PRICING[p.id] ?? {
-    unit: '1 L',
-    mrp: 1500,
-    price: 1200,
-    costPrice: 750,
+  const meta = PRICE_LIST_META[p.id] ?? {
+    hsnCode: '3808',
+    unit: p.packing,
+    netRate: Math.round(p.mrp * 0.58),
+    mrp: p.mrp,
     stock: 50,
   };
   return {
@@ -32,15 +39,16 @@ const INITIAL_PRODUCTS: CatalogProduct[] = PRODUCTS.map((p) => {
     nameMr: p.name.mr,
     subtitle: p.subtitle.en,
     subtitleMr: p.subtitle.mr,
-    category: p.category === 'kit' ? 'growth' : p.category,
+    description: p.benefits.en.join(' '),
+    category: p.category,
     inFourInOneKit: p.inFourInOneKit,
     isResidueFree: p.isResidueFree,
     image: p.image,
-    unit: pricing.unit,
-    mrp: pricing.mrp,
-    price: pricing.price,
-    costPrice: pricing.costPrice,
-    stock: pricing.stock,
+    hsnCode: meta.hsnCode,
+    unit: meta.unit,
+    mrp: meta.mrp,
+    netRate: meta.netRate,
+    stock: meta.stock,
     active: true,
     dosage: p.dosage.en,
     dosageMr: p.dosage.mr,
@@ -63,7 +71,7 @@ const INITIAL_DISTRIBUTORS: Distributor[] = [
     village: 'Pimpalgaon',
     lowStockThreshold: 10,
     active: true,
-    joinedAt: '2026-10-12T09:30:00.000Z',
+    joinedAt: '2025-04-12T09:30:00.000Z',
   },
   {
     id: 'dist-2',
@@ -80,7 +88,7 @@ const INITIAL_DISTRIBUTORS: Distributor[] = [
     village: 'Malegaon',
     lowStockThreshold: 15,
     active: true,
-    joinedAt: '2026-11-03T11:00:00.000Z',
+    joinedAt: '2025-06-03T11:00:00.000Z',
   },
 ];
 
@@ -102,18 +110,18 @@ const INITIAL_BILLS: Bill[] = [
       {
         productId: 'sparkle-gold',
         productName: 'Sparkle Gold',
-        unit: '5 L',
+        unit: '5 Ltr',
         qty: 1,
-        price: 2000,
-        costPrice: 1200,
-        total: 2000,
+        mrp: 2885,
+        netRate: 1885,
+        total: 2885,
       },
     ],
-    subtotal: 2000,
+    subtotal: 2885,
     discount: 0,
-    total: 2000,
-    paidAmount: 100,
-    dueAmount: 1900,
+    total: 2885,
+    paidAmount: 1000,
+    dueAmount: 1885,
     paymentMode: 'Cash',
     paymentStatus: 'Partial',
   },
@@ -134,26 +142,26 @@ const INITIAL_BILLS: Bill[] = [
       {
         productId: 'berry-expert',
         productName: 'Berry Expert',
-        unit: '1 L',
+        unit: '1 Ltr',
         qty: 2,
-        price: 1550,
-        costPrice: 980,
-        total: 3100,
+        mrp: 3595,
+        netRate: 2262,
+        total: 7190,
       },
       {
         productId: 'relax',
         productName: 'Relax (Extra Shine)',
-        unit: '1 L',
+        unit: '1 Ltr',
         qty: 1,
-        price: 1250,
-        costPrice: 800,
-        total: 1250,
+        mrp: 2265,
+        netRate: 1290,
+        total: 2265,
       },
     ],
-    subtotal: 4350,
-    discount: 150,
-    total: 4200,
-    paidAmount: 4200,
+    subtotal: 9455,
+    discount: 0,
+    total: 9455,
+    paidAmount: 9455,
     dueAmount: 0,
     paymentMode: 'UPI',
     paymentStatus: 'Paid',
@@ -163,7 +171,7 @@ const INITIAL_BILLS: Bill[] = [
     invoiceNo: 'INV-SSGM-209',
     distributorId: 'dist-2',
     distributorName: 'Sahyadri Agro Solutions',
-    createdAt: '2026-12-23T16:20:00.000Z',
+    createdAt: '2026-12-10T16:20:00.000Z',
     customerName: 'Vitthal Pawar',
     customerMobile: '9765432109',
     landAcres: 8,
@@ -175,20 +183,61 @@ const INITIAL_BILLS: Bill[] = [
       {
         productId: 'rebirth',
         productName: 'Rebirth',
-        unit: '5 L',
+        unit: '5 Ltr',
         qty: 2,
-        price: 1950,
-        costPrice: 1250,
-        total: 3900,
+        mrp: 2485,
+        netRate: 1585,
+        total: 4970,
       },
     ],
-    subtotal: 3900,
+    subtotal: 4970,
     discount: 0,
-    total: 3900,
+    total: 4970,
     paidAmount: 0,
-    dueAmount: 3900,
+    dueAmount: 4970,
     paymentMode: 'Cash',
     paymentStatus: 'Credit',
+  },
+  {
+    id: 'bill-4',
+    invoiceNo: 'INV-SSGM-142',
+    distributorId: 'dist-1',
+    distributorName: 'SSGM Krushi Kendra',
+    createdAt: '2025-11-18T11:30:00.000Z',
+    customerName: 'Sanjay Shinde',
+    customerMobile: '9823001122',
+    landAcres: 5,
+    crop: 'Onion',
+    district: 'Nashik',
+    taluka: 'Niphad',
+    village: 'Lasalgaon',
+    items: [
+      {
+        productId: 'power-crop',
+        productName: 'Power Crop',
+        unit: '250 ml',
+        qty: 3,
+        mrp: 650,
+        netRate: 320,
+        total: 1950,
+      },
+      {
+        productId: 'root-more',
+        productName: 'Root More (Humic Acid)',
+        unit: '500 gm (Pouch)',
+        qty: 2,
+        mrp: 575,
+        netRate: 245,
+        total: 1150,
+      },
+    ],
+    subtotal: 3100,
+    discount: 0,
+    total: 3100,
+    paidAmount: 3100,
+    dueAmount: 0,
+    paymentMode: 'Cash',
+    paymentStatus: 'Paid',
   },
 ];
 
@@ -232,18 +281,14 @@ interface AppStoreContextValue {
   setActiveDistributorId: (id: string) => void;
   bills: Bill[];
   campaigns: MessageCampaign[];
-  // Company Admin Product Actions
   addProduct: (product: Omit<CatalogProduct, 'id'>) => void;
   updateProduct: (id: string, patch: Partial<CatalogProduct>) => void;
   deleteProduct: (id: string) => void;
-  // Company Admin Distributor Actions
   addDistributor: (dist: Omit<Distributor, 'id' | 'joinedAt'>) => void;
   updateDistributor: (id: string, patch: Partial<Distributor>) => void;
-  // Billing Actions
   createBill: (bill: Omit<Bill, 'id' | 'invoiceNo' | 'createdAt'>) => Bill;
   updateBillStatus: (billId: string, status: Bill['paymentStatus'], paidAmount?: number) => void;
   deleteBill: (billId: string) => void;
-  // Bulk Message Actions
   logCampaign: (campaign: Omit<MessageCampaign, 'id' | 'sentAt'>) => void;
 }
 
@@ -320,7 +365,6 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     };
 
     setState((prev) => {
-      // Deduct stock for billed items
       const updatedProducts = prev.products.map((prod) => {
         const billed = billInput.items.find((i) => i.productId === prod.id);
         if (!billed) return prod;

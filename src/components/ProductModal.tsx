@@ -80,7 +80,10 @@ export function ProductModal({ product, lang, onClose }: ProductModalProps) {
                 {product.name[lang]}
               </h2>
               <p className="mt-1 text-sm font-medium text-stone-500">
-                {lang === 'mr' ? product.name.en : product.name.mr}
+                {lang === 'mr' ? product.name.en : product.name.mr} • {product.packing}
+              </p>
+              <p className="mt-1.5 inline-block rounded-lg bg-emerald-100 px-3 py-1 text-sm font-extrabold text-emerald-900">
+                MRP ₹{product.mrp.toLocaleString('en-IN')}
               </p>
               <p className="mt-2 text-base font-medium text-emerald-800">
                 {product.subtitle[lang]}

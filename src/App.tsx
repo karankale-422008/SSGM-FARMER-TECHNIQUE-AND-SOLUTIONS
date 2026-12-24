@@ -389,13 +389,16 @@ export function App() {
                       <span className="text-[11px] font-bold tracking-wider text-emerald-700 uppercase">
                         {product.applicationType[lang]}
                       </span>
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-extrabold text-emerald-900">
+                        MRP ₹{product.mrp.toLocaleString('en-IN')}
+                      </span>
                     </div>
 
                     <h3 className="mt-1.5 text-xl font-extrabold text-stone-900">
                       {product.name[lang]}
                     </h3>
                     <p className="mt-0.5 text-xs font-medium text-stone-500">
-                      {lang === 'mr' ? product.name.en : product.name.mr}
+                      {lang === 'mr' ? product.name.en : product.name.mr} • {product.packing}
                     </p>
                     <p className="mt-2 text-sm font-medium text-emerald-900">
                       {product.subtitle[lang]}
