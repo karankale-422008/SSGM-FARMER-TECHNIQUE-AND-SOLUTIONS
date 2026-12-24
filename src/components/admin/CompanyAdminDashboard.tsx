@@ -886,6 +886,14 @@ export function CompanyAdminDashboard() {
                         </p>
                       </div>
                     </div>
+
+                    <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-3 text-xs font-semibold text-neutral-900">
+                      <span className="text-neutral-500">{d.farmers} farmers onboarded</span>
+                      <span className="inline-flex items-center gap-1">
+                        View Sales &amp; Analytics
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1182,8 +1190,17 @@ export function CompanyAdminDashboard() {
                       </thead>
                       <tbody className="divide-y divide-neutral-100">
                         {companyStats.byDist.map((d) => (
-                          <tr key={d.id}>
-                            <td className="py-3 font-semibold text-neutral-950">{d.shopName}</td>
+                          <tr
+                            key={d.id}
+                            onClick={() => {
+                              setSelectedDistributor(d);
+                              setTab('distributors');
+                            }}
+                            className="cursor-pointer transition hover:bg-neutral-50"
+                          >
+                            <td className="py-3 font-semibold text-neutral-950 underline decoration-neutral-300 underline-offset-2">
+                              {d.shopName}
+                            </td>
                             <td className="py-3">{d.billCount}</td>
                             <td className="py-3 font-semibold text-neutral-950">
                               ₹{d.mrpSales.toLocaleString('en-IN')}
