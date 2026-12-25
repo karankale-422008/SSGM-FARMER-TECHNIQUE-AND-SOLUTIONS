@@ -102,14 +102,7 @@ export function BillDetailModal({
   const getFarmerWhatsAppUrl = () => {
     const digits = bill.customerMobile.replace(/\D/g, '');
     const waPhone = digits.length === 10 ? `91${digits}` : digits;
-    const invoiceUrl = `${window.location.origin}/invoice/${encodeURIComponent(bill.invoiceNo)}`;
-    const caption =
-      `Namaste ${bill.customerName} ji,\n` +
-      `*SSGM Farmer Technique & Solutions*\n` +
-      `Invoice #${bill.invoiceNo} | Total: ₹${bill.total.toFixed(2)}\n` +
-      `View / Download Invoice (Image & PDF):\n${invoiceUrl}\n` +
-      `Thank you!`;
-    return `https://wa.me/${waPhone}?text=${encodeURIComponent(caption)}`;
+    return `https://wa.me/${waPhone}`;
   };
 
   const triggerDownload = (url: string, filename: string) => {
