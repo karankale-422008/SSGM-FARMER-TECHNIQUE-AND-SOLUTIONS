@@ -14,6 +14,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { CompanyAdminDashboard } from './components/admin/CompanyAdminDashboard';
 import { DistributorPOS } from './components/pos/DistributorPOS';
+import { PublicInvoicePage } from './components/pos/PublicInvoicePage';
 import { ProductModal } from './components/ProductModal';
 import { useAppStore } from './context/AppStoreContext';
 import { CATEGORIES, PRODUCTS, type CategoryId, type Language, type Product } from './data/products';
@@ -26,9 +27,15 @@ function getPortalFromPath(): AppPortal {
   return 'storefront';
 }
 
+function getInvoiceFromPath(): string | null {
+  const match = window.location.pathname.match(/^\/invoice\/([^/]+)\/?$/i);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 export function App() {
   const { products: liveProducts } = useAppStore();
   const [portal, setPortal] = useState<AppPortal>(getPortalFromPath);
+  const [invoiceNo, setInvoiceNo] = useState<string | null>(getInvoiceFromPath);
   const [lang, setLang] = useState<Language>('en');
   const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -46,7 +53,10 @@ export function App() {
   }, [liveProducts]);
 
   useEffect(() => {
-    const onPopState = () => setPortal(getPortalFromPath());
+    const onPopState = () => {
+      setPortal(getPortalFromPath());
+      setInvoiceNo(getInvoiceFromPath());
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -84,6 +94,10 @@ export function App() {
     () => syncedProducts.filter((p) => p.inFourInOneKit),
     [syncedProducts]
   );
+
+  if (invoiceNo) {
+    return <PublicInvoicePage invoiceNo={invoiceNo} />;
+  }
 
   if (portal === 'pos') {
     return <DistributorPOS />;
