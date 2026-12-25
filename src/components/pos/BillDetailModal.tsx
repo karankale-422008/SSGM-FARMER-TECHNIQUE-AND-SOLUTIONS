@@ -1,4 +1,5 @@
-import { CheckCircle2, MessageCircle, Printer, RotateCcw, Trash2, X } from 'lucide-react';
+import { CheckCircle2, MessageCircle, Printer, RotateCcw, Sprout, Trash2, X } from 'lucide-react';
+import { useAppStore } from '../../context/AppStoreContext';
 import type { Bill } from '../../types/pos';
 
 interface BillDetailModalProps {
@@ -9,6 +10,59 @@ interface BillDetailModalProps {
   onDelete?: (billId: string) => void;
 }
 
+function numberToIndianWords(num: number): string {
+  const n = Math.round(Math.max(0, num));
+  if (n === 0) return 'ZERO RUPEES ONLY';
+
+  const ones = [
+    '',
+    'ONE',
+    'TWO',
+    'THREE',
+    'FOUR',
+    'FIVE',
+    'SIX',
+    'SEVEN',
+    'EIGHT',
+    'NINE',
+    'TEN',
+    'ELEVEN',
+    'TWELVE',
+    'THIRTEEN',
+    'FOURTEEN',
+    'FIFTEEN',
+    'SIXTEEN',
+    'SEVENTEEN',
+    'EIGHTEEN',
+    'NINETEEN',
+  ];
+  const tens = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
+
+  const twoDigits = (x: number): string => {
+    if (x < 20) return ones[x];
+    return `${tens[Math.floor(x / 10)]}${x % 10 ? ` ${ones[x % 10]}` : ''}`;
+  };
+
+  const threeDigits = (x: number): string => {
+    if (x < 100) return twoDigits(x);
+    const rem = x % 100;
+    return `${ones[Math.floor(x / 100)]} HUNDRED${rem ? ` ${twoDigits(rem)}` : ''}`;
+  };
+
+  const parts: string[] = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const rest = n % 1000;
+
+  if (crore) parts.push(`${twoDigits(crore)} CRORE`);
+  if (lakh) parts.push(`${twoDigits(lakh)} LAKH`);
+  if (thousand) parts.push(`${twoDigits(thousand)} THOUSAND`);
+  if (rest) parts.push(threeDigits(rest));
+
+  return `RUPEES ${parts.join(' ')} ONLY`;
+}
+
 export function BillDetailModal({
   bill,
   onClose,
@@ -16,33 +70,51 @@ export function BillDetailModal({
   onReturn,
   onDelete,
 }: BillDetailModalProps) {
+  const { distributors } = useAppStore();
+
   if (!bill) return null;
 
-  const formattedDate = new Date(bill.createdAt).toLocaleString('en-IN', {
+  const distributor = distributors.find((d) => d.id === bill.distributorId);
+
+  const invoiceDate = new Date(bill.createdAt).toLocaleDateString('en-IN', {
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
   });
 
-  const handleWhatsApp = () => {
+  const amountInWords = numberToIndianWords(bill.total);
+
+  const handleSendWhatsApp = () => {
     const itemsText = bill.items
-      .map((i) => `• ${i.productName} (${i.qty} x ₹${i.mrp}) = ₹${i.total}`)
+      .map(
+        (i, idx) =>
+          `${idx + 1}. ${i.productName} (${i.unit}) — ${i.qty} x ₹${i.mrp.toFixed(2)} = ₹${i.total.toFixed(2)}`
+      )
       .join('\n');
+
     const msg =
-      `*SSGM Farmer Technique & Solutions*\n` +
-      `Distributor: ${bill.distributorName}\n` +
-      `Invoice: ${bill.invoiceNo}\n` +
-      `Date: ${formattedDate}\n` +
-      `Farmer: ${bill.customerName} (${bill.crop}, ${bill.landAcres} acres)\n\n` +
-      `${itemsText}\n\n` +
-      `Subtotal: ₹${bill.subtotal}\n` +
-      (bill.discount > 0 ? `Discount: -₹${bill.discount}\n` : '') +
-      `*Total: ₹${bill.total}*\n` +
-      `Paid: ₹${bill.paidAmount} | Due: ₹${bill.dueAmount}\n` +
-      `Status: ${bill.paymentStatus} (${bill.paymentMode})\n\n` +
-      `Thank you for choosing SSGM Farmer Technique & Solutions!`;
+      `*SSGM FARMER TECHNIQUE & SOLUTIONS*\n` +
+      `--------------------------------\n` +
+      `*Invoice #:* ${bill.invoiceNo}\n` +
+      `*Date:* ${invoiceDate}\n` +
+      `*Bill To:* ${bill.customerName}\n` +
+      `*Mobile:* ${bill.customerMobile}\n` +
+      `*Crop / Land:* ${bill.crop} (${bill.landAcres} acres)\n` +
+      (bill.village || bill.district
+        ? `*Location:* ${[bill.village, bill.taluka, bill.district].filter(Boolean).join(', ')}\n`
+        : '') +
+      `--------------------------------\n` +
+      `${itemsText}\n` +
+      `--------------------------------\n` +
+      `Subtotal: ₹${bill.subtotal.toFixed(2)}\n` +
+      (bill.discount > 0 ? `Discount: -₹${bill.discount.toFixed(2)}\n` : '') +
+      `*Total: ₹${bill.total.toFixed(2)}*\n` +
+      `(${amountInWords})\n` +
+      `Paid: ₹${bill.paidAmount.toFixed(2)} | Due: ₹${bill.dueAmount.toFixed(2)}\n` +
+      `Payment: ${bill.paymentMode} (${bill.paymentStatus})\n\n` +
+      `*Issued By:* ${bill.distributorName}` +
+      (distributor?.mobile ? ` (${distributor.mobile})` : '') +
+      `\nThank you for choosing SSGM Farmer Technique & Solutions!`;
 
     const phone = bill.customerMobile.replace(/\D/g, '');
     const waPhone = phone.length === 10 ? `91${phone}` : phone;
@@ -51,176 +123,230 @@ export function BillDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-3 sm:p-6 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-emerald-500/30 bg-[#0d1f15] text-stone-100 shadow-2xl"
+        className="w-full max-w-2xl overflow-hidden rounded-2xl bg-neutral-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-emerald-900/60 px-5 py-4">
-          <div>
-            <p className="text-[11px] font-bold tracking-wider text-emerald-400 uppercase">
-              SSGM Farmer Technique &amp; Solutions
-            </p>
-            <h3 className="text-lg font-extrabold text-white">Bill Detail</h3>
-          </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-emerald-900/50 hover:text-white"
-            aria-label="Close bill detail"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="space-y-4 p-5 text-sm">
-          <div className="rounded-xl border border-emerald-800/60 bg-[#09160f] p-4">
-            <p className="text-center text-base font-extrabold text-emerald-400">
-              {bill.distributorName}
-            </p>
-            <div className="mt-3 space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-stone-400">Bill No</span>
-                <span className="font-bold text-white">{bill.invoiceNo}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-stone-400">Date</span>
-                <span className="text-stone-200">{formattedDate}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-stone-400">Customer</span>
-                <span className="font-semibold text-white">{bill.customerName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-stone-400">Mobile</span>
-                <span className="text-stone-200">{bill.customerMobile}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-stone-400">Crop &amp; Land</span>
-                <span className="text-stone-200">
-                  {bill.crop} • {bill.landAcres} acres
-                </span>
-              </div>
-              {(bill.village || bill.district) && (
-                <div className="flex justify-between">
-                  <span className="text-stone-400">Location</span>
-                  <span className="text-stone-200">
-                    {[bill.village, bill.taluka, bill.district].filter(Boolean).join(', ')}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="my-3 border-t border-dashed border-emerald-800" />
-
-            <div className="space-y-1.5 text-xs">
-              {bill.items.map((item, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-2">
-                  <span className="text-stone-200">
-                    {item.productName}{' '}
-                    <span className="text-stone-400">
-                      ({item.qty} × ₹{item.mrp})
-                    </span>
-                  </span>
-                  <span className="font-bold text-white">₹{item.total.toLocaleString('en-IN')}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="my-3 border-t border-dashed border-emerald-800" />
-
-            <div className="space-y-1 text-xs">
-              <div className="flex justify-between text-stone-400">
-                <span>Subtotal</span>
-                <span>₹{bill.subtotal.toLocaleString('en-IN')}</span>
-              </div>
-              {bill.discount > 0 && (
-                <div className="flex justify-between text-amber-300">
-                  <span>Discount</span>
-                  <span>-₹{bill.discount.toLocaleString('en-IN')}</span>
-                </div>
-              )}
-              <div className="flex justify-between pt-1 text-base font-extrabold text-emerald-400">
-                <span>Total</span>
-                <span>₹{bill.total.toLocaleString('en-IN')}</span>
-              </div>
-              <div className="flex justify-between text-stone-300">
-                <span>Payment ({bill.paymentMode})</span>
-                <span className="font-bold">
-                  {bill.paymentStatus}
-                  {bill.dueAmount > 0 ? ` • Due ₹${bill.dueAmount.toLocaleString('en-IN')}` : ''}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Primary Actions */}
-          <div className="grid grid-cols-3 gap-2">
+        {/* Action Bar (not printed) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-white px-5 py-3">
+          <span className="text-xs font-bold text-neutral-700">
+            SSGM Company Invoice • {bill.invoiceNo}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={onClose}
-              className="rounded-xl border border-emerald-800 bg-[#0a1810] py-2.5 text-xs font-bold text-stone-300 transition hover:bg-emerald-900/40"
-            >
-              Close
-            </button>
-            <button
-              onClick={handleWhatsApp}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-500"
+              onClick={handleSendWhatsApp}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-600"
             >
               <MessageCircle className="h-3.5 w-3.5" />
-              WhatsApp
+              Send Invoice to Farmer
             </button>
             <button
               onClick={() => window.print()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-950 py-2.5 text-xs font-bold text-emerald-200 transition hover:bg-emerald-900"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-neutral-800"
             >
               <Printer className="h-3.5 w-3.5" />
-              Print
+              Print / Save PDF
+            </button>
+            <button
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900"
+              aria-label="Close invoice"
+            >
+              <X className="h-4 w-4" />
             </button>
           </div>
-
-          {/* Status / Management Actions */}
-          {(onMarkPaid || onReturn || onDelete) && (
-            <div className="flex flex-wrap gap-2">
-              {onMarkPaid && bill.dueAmount > 0 && bill.paymentStatus !== 'Returned' && (
-                <button
-                  onClick={() => {
-                    onMarkPaid(bill.id);
-                    onClose();
-                  }}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/30"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Mark Fully Paid
-                </button>
-              )}
-              {onReturn && bill.paymentStatus !== 'Returned' && (
-                <button
-                  onClick={() => {
-                    onReturn(bill.id);
-                    onClose();
-                  }}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-300 transition hover:bg-amber-500/25"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Return
-                </button>
-              )}
-              {onDelete && (
-                <button
-                  onClick={() => {
-                    onDelete(bill.id);
-                    onClose();
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-500/25"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
-                </button>
-              )}
-            </div>
-          )}
         </div>
+
+        {/* Clean White Company Invoice Template */}
+        <div className="max-h-[75vh] overflow-y-auto p-4 sm:p-6">
+          <div
+            id="ssgm-printable-invoice"
+            className="mx-auto rounded-lg border border-neutral-200 bg-white p-6 text-neutral-900 shadow-sm sm:p-8"
+          >
+            {/* Header Brand */}
+            <div className="flex items-center justify-between border-b border-neutral-300 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-900 text-amber-300">
+                  <Sprout className="h-6 w-6" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-extrabold tracking-tight text-emerald-950 sm:text-xl">
+                    SSGM FARMER TECHNIQUE &amp; SOLUTIONS
+                  </h2>
+                  <p className="text-[11px] font-medium text-neutral-500">
+                    Bio-Organic Crop Nutrition &amp; Protection • Authorized Distributor Invoice
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Bill To + Invoice Meta */}
+            <div className="mt-5 grid gap-4 text-xs sm:grid-cols-2">
+              <div className="space-y-0.5">
+                <p className="font-bold text-neutral-500">Bill To</p>
+                <p className="text-sm font-bold text-neutral-950">{bill.customerName}</p>
+                <p className="text-neutral-700">Mobile: {bill.customerMobile}</p>
+                <p className="text-neutral-700">
+                  Crop: {bill.crop} ({bill.landAcres} acres)
+                </p>
+                {(bill.village || bill.taluka || bill.district) && (
+                  <p className="text-neutral-600">
+                    {[bill.village, bill.taluka, bill.district].filter(Boolean).join(', ')}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1 sm:text-right">
+                <p>
+                  <span className="text-neutral-500">Invoice Date: </span>
+                  <span className="font-semibold text-neutral-900">{invoiceDate}</span>
+                </p>
+                <p>
+                  <span className="text-neutral-500">Status: </span>
+                  <span className="font-bold text-neutral-950">{bill.paymentStatus}</span>
+                </p>
+                <p>
+                  <span className="text-neutral-500">Payment Mode: </span>
+                  <span className="font-semibold text-neutral-900">{bill.paymentMode}</span>
+                </p>
+              </div>
+            </div>
+
+            {/* Centered Invoice Title */}
+            <h3 className="my-6 text-center text-lg font-extrabold tracking-tight text-neutral-950">
+              Invoice # {bill.invoiceNo}
+            </h3>
+
+            {/* 4-Column Line Items Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full border-t border-b border-neutral-300 text-left text-xs">
+                <thead>
+                  <tr className="border-b border-neutral-300 bg-neutral-50 text-neutral-700">
+                    <th className="py-2.5 pr-3 font-bold">Description</th>
+                    <th className="px-3 py-2.5 text-right font-bold">Qty</th>
+                    <th className="px-3 py-2.5 text-right font-bold">Unit Price (MRP)</th>
+                    <th className="py-2.5 pl-3 text-right font-bold">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200">
+                  {bill.items.map((item, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2.5 pr-3 font-medium text-neutral-900">
+                        {item.productName}{' '}
+                        <span className="text-[11px] text-neutral-500">({item.unit})</span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-neutral-800">{item.qty}</td>
+                      <td className="px-3 py-2.5 text-right text-neutral-800">
+                        ₹{item.mrp.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-semibold text-neutral-950">
+                        ₹{item.total.toFixed(2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Amount in Words */}
+            <p className="mt-3 border-b border-neutral-200 pb-3 text-[11px] font-medium tracking-wide text-neutral-500 uppercase">
+              {amountInWords}
+            </p>
+
+            {/* Right-Aligned Totals */}
+            <div className="mt-4 flex justify-end">
+              <div className="w-full max-w-xs space-y-1 text-right text-xs">
+                <div className="flex justify-between text-neutral-600">
+                  <span>Subtotal:</span>
+                  <span>₹{bill.subtotal.toFixed(2)}</span>
+                </div>
+                {bill.discount > 0 && (
+                  <div className="flex justify-between text-neutral-600">
+                    <span>Discount:</span>
+                    <span>-₹{bill.discount.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-neutral-200 pt-1.5 text-sm font-extrabold text-neutral-950">
+                  <span>Total:</span>
+                  <span>₹{bill.total.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-neutral-600">
+                  <span>Paid:</span>
+                  <span>₹{bill.paidAmount.toFixed(2)}</span>
+                </div>
+                {bill.dueAmount > 0 && (
+                  <div className="flex justify-between text-[11px] font-bold text-rose-700">
+                    <span>Balance Due:</span>
+                    <span>₹{bill.dueAmount.toFixed(2)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 3-Column Company & Distributor Footer */}
+            <div className="mt-8 grid gap-4 border-t border-neutral-300 pt-4 text-[11px] text-neutral-600 sm:grid-cols-3">
+              <div>
+                <p className="font-bold text-neutral-900">SSGM Farmer Technique &amp; Solutions</p>
+                <p className="mt-0.5 text-neutral-500">Bio-Organic Agri Solutions</p>
+              </div>
+              <div>
+                <p className="font-semibold text-neutral-800">{bill.distributorName}</p>
+                {distributor?.address && <p>{distributor.address}</p>}
+                {distributor?.mobile && <p>Phone: {distributor.mobile}</p>}
+              </div>
+              <div className="sm:text-right">
+                {distributor?.gstNo && <p>GSTIN: {distributor.gstNo}</p>}
+                {distributor?.licenseNo && <p>License: {distributor.licenseNo}</p>}
+                <p>Mode: {bill.paymentMode}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Status / Management Footer (not printed) */}
+        {(onMarkPaid || onReturn || onDelete) && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-200 bg-white px-5 py-3">
+            {onMarkPaid && bill.dueAmount > 0 && bill.paymentStatus !== 'Returned' && (
+              <button
+                onClick={() => {
+                  onMarkPaid(bill.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-600"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Mark Fully Paid
+              </button>
+            )}
+            {onReturn && bill.paymentStatus !== 'Returned' && (
+              <button
+                onClick={() => {
+                  onReturn(bill.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Return
+              </button>
+            )}
+            {onDelete && (
+              <button
+                onClick={() => {
+                  onDelete(bill.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
