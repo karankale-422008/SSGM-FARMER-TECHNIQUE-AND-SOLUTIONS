@@ -99,11 +99,16 @@ export function BillDetailModal({
 
   const amountInWords = numberToIndianWords(bill.total);
 
-  const openFarmerWhatsApp = () => {
-    const phone = bill.customerMobile.replace(/\D/g, '');
-    const waPhone = phone.length === 10 ? `91${phone}` : phone;
-    const caption = `Namaste ${bill.customerName} ji, please find attached your SSGM Farmer Technique & Solutions Invoice #${bill.invoiceNo} (Total: ₹${bill.total.toFixed(2)}).`;
-    window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(caption)}`, '_blank');
+  const getFarmerWhatsAppUrl = () => {
+    const digits = bill.customerMobile.replace(/\D/g, '');
+    const waPhone = digits.length === 10 ? `91${digits}` : digits;
+    const caption =
+      `Namaste ${bill.customerName} ji,\n` +
+      `Please find attached your *SSGM Farmer Technique & Solutions* Invoice #${bill.invoiceNo}.\n` +
+      `Total: ₹${bill.total.toFixed(2)} | Paid: ₹${bill.paidAmount.toFixed(2)}` +
+      (bill.dueAmount > 0 ? ` | Due: ₹${bill.dueAmount.toFixed(2)}` : '') +
+      `\nThank you!`;
+    return `https://wa.me/${waPhone}?text=${encodeURIComponent(caption)}`;
   };
 
   const triggerDownload = (url: string, filename: string) => {
@@ -120,21 +125,23 @@ export function BillDetailModal({
     setExporting(format);
     setShareNote(null);
 
+    // Open WhatsApp tab synchronously on user gesture so popup blockers never block it
+    const waUrl = getFarmerWhatsAppUrl();
+    const waWindow = window.open('about:blank', '_blank');
+
     try {
       const pngDataUrl = await toPng(invoiceRef.current, {
         pixelRatio: 2,
         backgroundColor: '#ffffff',
       });
 
-      let fileToShare: File;
-      let downloadUrl: string;
       const baseName = `SSGM-Invoice-${bill.invoiceNo}`;
 
       if (format === 'png') {
-        const res = await fetch(pngDataUrl);
-        const blob = await res.blob();
-        fileToShare = new File([blob], `${baseName}.png`, { type: 'image/png' });
-        downloadUrl = pngDataUrl;
+        triggerDownload(pngDataUrl, `${baseName}.png`);
+        setShareNote(
+          `${baseName}.png downloaded — attach it in ${bill.customerName}'s WhatsApp chat.`
+        );
       } else {
         const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
         const imgProps = pdf.getImageProperties(pngDataUrl);
@@ -144,32 +151,24 @@ export function BillDetailModal({
         const renderHeight = (imgProps.height * renderWidth) / imgProps.width;
         pdf.addImage(pngDataUrl, 'PNG', margin, 10, renderWidth, renderHeight);
         const pdfBlob = pdf.output('blob');
-        fileToShare = new File([pdfBlob], `${baseName}.pdf`, { type: 'application/pdf' });
-        downloadUrl = URL.createObjectURL(pdfBlob);
-      }
-
-      // Use native Web Share API if browser supports sharing files (mobile/Android/iOS)
-      if (
-        typeof navigator !== 'undefined' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [fileToShare] })
-      ) {
-        await navigator.share({
-          files: [fileToShare],
-          title: `SSGM Invoice #${bill.invoiceNo}`,
-          text: `Invoice #${bill.invoiceNo} for ${bill.customerName} (Total: ₹${bill.total.toFixed(2)})`,
-        });
-      } else {
-        // Desktop fallback: download exact PNG/PDF and open farmer's WhatsApp chat
-        triggerDownload(downloadUrl, fileToShare.name);
-        openFarmerWhatsApp();
+        const downloadUrl = URL.createObjectURL(pdfBlob);
+        triggerDownload(downloadUrl, `${baseName}.pdf`);
         setShareNote(
-          `${fileToShare.name} downloaded — attach it in the opened WhatsApp chat with ${bill.customerName}.`
+          `${baseName}.pdf downloaded — attach it in ${bill.customerName}'s WhatsApp chat.`
         );
       }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-      openFarmerWhatsApp();
+
+      if (waWindow) {
+        waWindow.location.href = waUrl;
+      } else {
+        window.location.href = waUrl;
+      }
+    } catch {
+      if (waWindow) {
+        waWindow.location.href = waUrl;
+      } else {
+        window.location.href = waUrl;
+      }
     } finally {
       setExporting(null);
     }
