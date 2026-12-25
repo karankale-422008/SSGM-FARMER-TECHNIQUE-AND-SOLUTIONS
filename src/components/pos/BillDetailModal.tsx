@@ -100,9 +100,14 @@ export function BillDetailModal({
   const amountInWords = numberToIndianWords(bill.total);
 
   const getFarmerWhatsAppUrl = () => {
-    const digits = bill.customerMobile.replace(/\D/g, '');
-    const waPhone = digits.length === 10 ? `91${digits}` : digits;
-    return `https://wa.me/${waPhone}`;
+    let digits = bill.customerMobile.replace(/\D/g, '');
+    if (digits.length === 11 && digits.startsWith('0')) {
+      digits = digits.slice(1);
+    }
+    if (digits.length === 10) {
+      digits = `91${digits}`;
+    }
+    return `https://api.whatsapp.com/send?phone=${digits}`;
   };
 
   const triggerDownload = (url: string, filename: string) => {
@@ -120,7 +125,6 @@ export function BillDetailModal({
     setShareNote(null);
 
     const waUrl = getFarmerWhatsAppUrl();
-    const waWindow = window.open('about:blank', '_blank');
 
     try {
       const pngDataUrl = await toPng(invoiceRef.current, {
@@ -131,7 +135,6 @@ export function BillDetailModal({
       const baseName = `SSGM-Invoice-${bill.invoiceNo}`;
 
       if (format === 'png') {
-        // Copy PNG image to clipboard so user can press Ctrl+V directly in WhatsApp
         try {
           const res = await fetch(pngDataUrl);
           const blob = await res.blob();
@@ -139,11 +142,11 @@ export function BillDetailModal({
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
           }
         } catch {
-          // clipboard permission may be unavailable on some browsers
+          // ignore clipboard permission errors
         }
         triggerDownload(pngDataUrl, `${baseName}.png`);
         setShareNote(
-          `${baseName}.png copied to clipboard & downloaded! Press Ctrl+V (or attach) in ${bill.customerName}'s WhatsApp chat.`
+          `${baseName}.png copied & downloaded! Press Ctrl+V (or attach) in ${bill.customerName}'s WhatsApp chat.`
         );
       } else {
         const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -157,21 +160,16 @@ export function BillDetailModal({
         const downloadUrl = URL.createObjectURL(pdfBlob);
         triggerDownload(downloadUrl, `${baseName}.pdf`);
         setShareNote(
-          `${baseName}.pdf downloaded & invoice link included in ${bill.customerName}'s WhatsApp chat.`
+          `${baseName}.pdf downloaded! Attach it in ${bill.customerName}'s WhatsApp chat.`
         );
       }
 
-      if (waWindow) {
-        waWindow.location.href = waUrl;
-      } else {
-        window.location.href = waUrl;
+      const opened = window.open(waUrl, '_blank', 'noopener,noreferrer');
+      if (!opened) {
+        window.location.assign(waUrl);
       }
     } catch {
-      if (waWindow) {
-        waWindow.location.href = waUrl;
-      } else {
-        window.location.href = waUrl;
-      }
+      window.location.assign(waUrl);
     } finally {
       setExporting(null);
     }
