@@ -157,6 +157,43 @@ export function BillDetailModal({
         const renderHeight = (imgProps.height * renderWidth) / imgProps.width;
         pdf.addImage(pngDataUrl, 'PNG', margin, 10, renderWidth, renderHeight);
         const pdfBlob = pdf.output('blob');
+        const pdfBase64 = pdf.output('datauristring');
+
+        // Try sending automatically via WhatsApp Cloud API (/api/send-invoice)
+        try {
+          const apiResp = await fetch('/api/send-invoice', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              toPhone: bill.customerMobile,
+              customerName: bill.customerName,
+              invoiceNo: bill.invoiceNo,
+              filename: `${baseName}.pdf`,
+              pdfBase64,
+            }),
+          });
+          const apiJson = (await apiResp.json()) as {
+            success?: boolean;
+            configured?: boolean;
+            error?: string;
+          };
+
+          if (apiResp.ok && apiJson.success) {
+            setShareNote(
+              `Sent ${baseName}.pdf directly to ${bill.customerName}'s WhatsApp!`
+            );
+            return;
+          }
+
+          if (apiResp.status !== 501 && apiJson.error) {
+            setShareNote(`WhatsApp API: ${apiJson.error} (downloaded PDF locally instead)`);
+            triggerDownload(URL.createObjectURL(pdfBlob), `${baseName}.pdf`);
+            return;
+          }
+        } catch {
+          // Local dev or network error -> fall back to download + WhatsApp redirect
+        }
+
         const downloadUrl = URL.createObjectURL(pdfBlob);
         triggerDownload(downloadUrl, `${baseName}.pdf`);
         setShareNote(
