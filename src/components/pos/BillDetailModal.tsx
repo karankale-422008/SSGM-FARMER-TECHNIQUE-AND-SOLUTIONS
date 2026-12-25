@@ -1,5 +1,4 @@
 import { toPng } from 'html-to-image';
-import { jsPDF } from 'jspdf';
 import {
   CheckCircle2,
   FileDown,
@@ -12,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../context/AppStoreContext';
+import { buildCompanyInvoicePdf, numberToIndianWords } from '../../lib/invoicePdf';
 import type { Bill } from '../../types/pos';
 
 interface BillDetailModalProps {
@@ -21,59 +21,6 @@ interface BillDetailModalProps {
   onMarkPaid?: (billId: string) => void;
   onReturn?: (billId: string) => void;
   onDelete?: (billId: string) => void;
-}
-
-function numberToIndianWords(num: number): string {
-  const n = Math.round(Math.max(0, num));
-  if (n === 0) return 'ZERO RUPEES ONLY';
-
-  const ones = [
-    '',
-    'ONE',
-    'TWO',
-    'THREE',
-    'FOUR',
-    'FIVE',
-    'SIX',
-    'SEVEN',
-    'EIGHT',
-    'NINE',
-    'TEN',
-    'ELEVEN',
-    'TWELVE',
-    'THIRTEEN',
-    'FOURTEEN',
-    'FIFTEEN',
-    'SIXTEEN',
-    'SEVENTEEN',
-    'EIGHTEEN',
-    'NINETEEN',
-  ];
-  const tens = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
-
-  const twoDigits = (x: number): string => {
-    if (x < 20) return ones[x];
-    return `${tens[Math.floor(x / 10)]}${x % 10 ? ` ${ones[x % 10]}` : ''}`;
-  };
-
-  const threeDigits = (x: number): string => {
-    if (x < 100) return twoDigits(x);
-    const rem = x % 100;
-    return `${ones[Math.floor(x / 100)]} HUNDRED${rem ? ` ${twoDigits(rem)}` : ''}`;
-  };
-
-  const parts: string[] = [];
-  const crore = Math.floor(n / 10000000);
-  const lakh = Math.floor((n % 10000000) / 100000);
-  const thousand = Math.floor((n % 100000) / 1000);
-  const rest = n % 1000;
-
-  if (crore) parts.push(`${twoDigits(crore)} CRORE`);
-  if (lakh) parts.push(`${twoDigits(lakh)} LAKH`);
-  if (thousand) parts.push(`${twoDigits(thousand)} THOUSAND`);
-  if (rest) parts.push(threeDigits(rest));
-
-  return `RUPEES ${parts.join(' ')} ONLY`;
 }
 
 export function BillDetailModal({
@@ -94,12 +41,7 @@ export function BillDetailModal({
     if (!bill || !autoSendOnOpen) return;
     if (autoSentBillIdRef.current === bill.id) return;
     autoSentBillIdRef.current = bill.id;
-
-    // Wait a tick for #ssgm-printable-invoice DOM to render, then auto-send PDF
-    const timer = setTimeout(() => {
-      void handleShareInvoiceFile('pdf', true);
-    }, 350);
-    return () => clearTimeout(timer);
+    void handleShareInvoiceFile('pdf', true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bill?.id, autoSendOnOpen]);
 
@@ -136,97 +78,84 @@ export function BillDetailModal({
   };
 
   const handleShareInvoiceFile = async (format: 'png' | 'pdf', isAuto = false) => {
-    if (!invoiceRef.current) return;
     setExporting(format);
     setShareNote(isAuto ? `Sending invoice PDF to ${bill.customerName}'s WhatsApp...` : null);
 
     const waUrl = getFarmerWhatsAppUrl();
+    const baseName = `SSGM-Invoice-${bill.invoiceNo}`;
 
     try {
+      if (format === 'pdf') {
+        const pdf = buildCompanyInvoicePdf(bill, distributor);
+        const pdfBlob = pdf.output('blob');
+        const pdfBase64 = pdf.output('datauristring');
+
+        const apiResp = await fetch('/api/send-invoice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            toPhone: bill.customerMobile,
+            customerName: bill.customerName,
+            invoiceNo: bill.invoiceNo,
+            filename: `${baseName}.pdf`,
+            pdfBase64,
+          }),
+        });
+        const apiJson = (await apiResp.json()) as {
+          success?: boolean;
+          error?: string;
+        };
+
+        if (apiResp.ok && apiJson.success) {
+          setShareNote(
+            `Sent ${baseName}.pdf directly to ${bill.customerName}'s WhatsApp!`
+          );
+          return;
+        }
+
+        if (apiResp.status !== 501 && apiJson.error) {
+          setShareNote(`WhatsApp API: ${apiJson.error}`);
+          if (!isAuto) {
+            triggerDownload(URL.createObjectURL(pdfBlob), `${baseName}.pdf`);
+          }
+          return;
+        }
+
+        if (!isAuto) {
+          triggerDownload(URL.createObjectURL(pdfBlob), `${baseName}.pdf`);
+          setShareNote(`${baseName}.pdf downloaded!`);
+        }
+        return;
+      }
+
+      if (!invoiceRef.current) return;
       const pngDataUrl = await toPng(invoiceRef.current, {
         pixelRatio: 2,
         backgroundColor: '#ffffff',
       });
-
-      const baseName = `SSGM-Invoice-${bill.invoiceNo}`;
-
-      if (format === 'png') {
-        try {
-          const res = await fetch(pngDataUrl);
-          const blob = await res.blob();
-          if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          }
-        } catch {
-          // ignore clipboard permission errors
+      try {
+        const res = await fetch(pngDataUrl);
+        const blob = await res.blob();
+        if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         }
-        triggerDownload(pngDataUrl, `${baseName}.png`);
-        setShareNote(
-          `${baseName}.png copied & downloaded! Press Ctrl+V (or attach) in ${bill.customerName}'s WhatsApp chat.`
-        );
-      } else {
-        const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-        const imgProps = pdf.getImageProperties(pngDataUrl);
-        const pageWidth = pdf.internal.pageSize.getWidth();
-        const margin = 10;
-        const renderWidth = pageWidth - margin * 2;
-        const renderHeight = (imgProps.height * renderWidth) / imgProps.width;
-        pdf.addImage(pngDataUrl, 'PNG', margin, 10, renderWidth, renderHeight);
-        const pdfBlob = pdf.output('blob');
-        const pdfBase64 = pdf.output('datauristring');
-
-        // Try sending automatically via WhatsApp Cloud API (/api/send-invoice)
-        try {
-          const apiResp = await fetch('/api/send-invoice', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              toPhone: bill.customerMobile,
-              customerName: bill.customerName,
-              invoiceNo: bill.invoiceNo,
-              filename: `${baseName}.pdf`,
-              pdfBase64,
-            }),
-          });
-          const apiJson = (await apiResp.json()) as {
-            success?: boolean;
-            configured?: boolean;
-            error?: string;
-          };
-
-          if (apiResp.ok && apiJson.success) {
-            setShareNote(
-              `Sent ${baseName}.pdf directly to ${bill.customerName}'s WhatsApp!`
-            );
-            return;
-          }
-
-          if (apiResp.status !== 501 && apiJson.error) {
-            setShareNote(`WhatsApp API: ${apiJson.error}${isAuto ? '' : ' (downloaded PDF locally instead)'}`);
-            if (!isAuto) {
-              triggerDownload(URL.createObjectURL(pdfBlob), `${baseName}.pdf`);
-            }
-            return;
-          }
-        } catch {
-          // Local dev or network error -> fall back to download + WhatsApp redirect
-        }
-
-        if (isAuto) return;
-
-        const downloadUrl = URL.createObjectURL(pdfBlob);
-        triggerDownload(downloadUrl, `${baseName}.pdf`);
-        setShareNote(
-          `${baseName}.pdf downloaded! Attach it in ${bill.customerName}'s WhatsApp chat.`
-        );
+      } catch {
+        // ignore clipboard permission errors
       }
-
+      triggerDownload(pngDataUrl, `${baseName}.png`);
+      setShareNote(
+        `${baseName}.png copied & downloaded! Press Ctrl+V in ${bill.customerName}'s WhatsApp chat.`
+      );
       const opened = window.open(waUrl, '_blank', 'noopener,noreferrer');
       if (!opened) {
         window.location.assign(waUrl);
       }
-    } catch {
-      window.location.assign(waUrl);
+    } catch (err) {
+      setShareNote(
+        err instanceof Error
+          ? `Could not send invoice: ${err.message}`
+          : 'Could not send invoice.'
+      );
     } finally {
       setExporting(null);
     }
