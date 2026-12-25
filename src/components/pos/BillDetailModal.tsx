@@ -1,4 +1,16 @@
-import { CheckCircle2, MessageCircle, Printer, RotateCcw, Sprout, Trash2, X } from 'lucide-react';
+import { toPng } from 'html-to-image';
+import { jsPDF } from 'jspdf';
+import {
+  CheckCircle2,
+  FileDown,
+  Image as ImageIcon,
+  Printer,
+  RotateCcw,
+  Sprout,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useRef, useState } from 'react';
 import { useAppStore } from '../../context/AppStoreContext';
 import type { Bill } from '../../types/pos';
 
@@ -71,6 +83,9 @@ export function BillDetailModal({
   onDelete,
 }: BillDetailModalProps) {
   const { distributors } = useAppStore();
+  const invoiceRef = useRef<HTMLDivElement>(null);
+  const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null);
+  const [shareNote, setShareNote] = useState<string | null>(null);
 
   if (!bill) return null;
 
@@ -84,41 +99,80 @@ export function BillDetailModal({
 
   const amountInWords = numberToIndianWords(bill.total);
 
-  const handleSendWhatsApp = () => {
-    const itemsText = bill.items
-      .map(
-        (i, idx) =>
-          `${idx + 1}. ${i.productName} (${i.unit}) — ${i.qty} x ₹${i.mrp.toFixed(2)} = ₹${i.total.toFixed(2)}`
-      )
-      .join('\n');
-
-    const msg =
-      `*SSGM FARMER TECHNIQUE & SOLUTIONS*\n` +
-      `--------------------------------\n` +
-      `*Invoice #:* ${bill.invoiceNo}\n` +
-      `*Date:* ${invoiceDate}\n` +
-      `*Bill To:* ${bill.customerName}\n` +
-      `*Mobile:* ${bill.customerMobile}\n` +
-      `*Crop / Land:* ${bill.crop} (${bill.landAcres} acres)\n` +
-      (bill.village || bill.district
-        ? `*Location:* ${[bill.village, bill.taluka, bill.district].filter(Boolean).join(', ')}\n`
-        : '') +
-      `--------------------------------\n` +
-      `${itemsText}\n` +
-      `--------------------------------\n` +
-      `Subtotal: ₹${bill.subtotal.toFixed(2)}\n` +
-      (bill.discount > 0 ? `Discount: -₹${bill.discount.toFixed(2)}\n` : '') +
-      `*Total: ₹${bill.total.toFixed(2)}*\n` +
-      `(${amountInWords})\n` +
-      `Paid: ₹${bill.paidAmount.toFixed(2)} | Due: ₹${bill.dueAmount.toFixed(2)}\n` +
-      `Payment: ${bill.paymentMode} (${bill.paymentStatus})\n\n` +
-      `*Issued By:* ${bill.distributorName}` +
-      (distributor?.mobile ? ` (${distributor.mobile})` : '') +
-      `\nThank you for choosing SSGM Farmer Technique & Solutions!`;
-
+  const openFarmerWhatsApp = () => {
     const phone = bill.customerMobile.replace(/\D/g, '');
     const waPhone = phone.length === 10 ? `91${phone}` : phone;
-    window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+    const caption = `Namaste ${bill.customerName} ji, please find attached your SSGM Farmer Technique & Solutions Invoice #${bill.invoiceNo} (Total: ₹${bill.total.toFixed(2)}).`;
+    window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(caption)}`, '_blank');
+  };
+
+  const triggerDownload = (url: string, filename: string) => {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleShareInvoiceFile = async (format: 'png' | 'pdf') => {
+    if (!invoiceRef.current) return;
+    setExporting(format);
+    setShareNote(null);
+
+    try {
+      const pngDataUrl = await toPng(invoiceRef.current, {
+        pixelRatio: 2,
+        backgroundColor: '#ffffff',
+      });
+
+      let fileToShare: File;
+      let downloadUrl: string;
+      const baseName = `SSGM-Invoice-${bill.invoiceNo}`;
+
+      if (format === 'png') {
+        const res = await fetch(pngDataUrl);
+        const blob = await res.blob();
+        fileToShare = new File([blob], `${baseName}.png`, { type: 'image/png' });
+        downloadUrl = pngDataUrl;
+      } else {
+        const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const imgProps = pdf.getImageProperties(pngDataUrl);
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const margin = 10;
+        const renderWidth = pageWidth - margin * 2;
+        const renderHeight = (imgProps.height * renderWidth) / imgProps.width;
+        pdf.addImage(pngDataUrl, 'PNG', margin, 10, renderWidth, renderHeight);
+        const pdfBlob = pdf.output('blob');
+        fileToShare = new File([pdfBlob], `${baseName}.pdf`, { type: 'application/pdf' });
+        downloadUrl = URL.createObjectURL(pdfBlob);
+      }
+
+      // Use native Web Share API if browser supports sharing files (mobile/Android/iOS)
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [fileToShare] })
+      ) {
+        await navigator.share({
+          files: [fileToShare],
+          title: `SSGM Invoice #${bill.invoiceNo}`,
+          text: `Invoice #${bill.invoiceNo} for ${bill.customerName} (Total: ₹${bill.total.toFixed(2)})`,
+        });
+      } else {
+        // Desktop fallback: download exact PNG/PDF and open farmer's WhatsApp chat
+        triggerDownload(downloadUrl, fileToShare.name);
+        openFarmerWhatsApp();
+        setShareNote(
+          `${fileToShare.name} downloaded — attach it in the opened WhatsApp chat with ${bill.customerName}.`
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      openFarmerWhatsApp();
+    } finally {
+      setExporting(null);
+    }
   };
 
   return (
@@ -137,18 +191,27 @@ export function BillDetailModal({
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={handleSendWhatsApp}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-600"
+              onClick={() => void handleShareInvoiceFile('png')}
+              disabled={exporting !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-600 disabled:opacity-50"
             >
-              <MessageCircle className="h-3.5 w-3.5" />
-              Send Invoice to Farmer
+              <ImageIcon className="h-3.5 w-3.5" />
+              {exporting === 'png' ? 'Preparing...' : 'Send Image (WhatsApp)'}
+            </button>
+            <button
+              onClick={() => void handleShareInvoiceFile('pdf')}
+              disabled={exporting !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-neutral-800 disabled:opacity-50"
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              {exporting === 'pdf' ? 'Creating PDF...' : 'Send PDF (WhatsApp)'}
             </button>
             <button
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-neutral-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold text-neutral-800 transition hover:bg-neutral-50"
             >
               <Printer className="h-3.5 w-3.5" />
-              Print / Save PDF
+              Print
             </button>
             <button
               onClick={onClose}
@@ -160,9 +223,16 @@ export function BillDetailModal({
           </div>
         </div>
 
+        {shareNote && (
+          <div className="border-b border-emerald-200 bg-emerald-50 px-5 py-2 text-xs font-semibold text-emerald-900">
+            {shareNote}
+          </div>
+        )}
+
         {/* Clean White Company Invoice Template */}
         <div className="max-h-[75vh] overflow-y-auto p-4 sm:p-6">
           <div
+            ref={invoiceRef}
             id="ssgm-printable-invoice"
             className="mx-auto rounded-lg border border-neutral-200 bg-white p-6 text-neutral-900 shadow-sm sm:p-8"
           >
