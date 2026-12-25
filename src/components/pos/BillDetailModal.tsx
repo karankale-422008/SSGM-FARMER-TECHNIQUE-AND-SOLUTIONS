@@ -10,12 +10,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../context/AppStoreContext';
 import type { Bill } from '../../types/pos';
 
 interface BillDetailModalProps {
   bill: Bill | null;
+  autoSendOnOpen?: boolean;
   onClose: () => void;
   onMarkPaid?: (billId: string) => void;
   onReturn?: (billId: string) => void;
@@ -77,6 +78,7 @@ function numberToIndianWords(num: number): string {
 
 export function BillDetailModal({
   bill,
+  autoSendOnOpen = false,
   onClose,
   onMarkPaid,
   onReturn,
@@ -86,6 +88,20 @@ export function BillDetailModal({
   const invoiceRef = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
+  const autoSentBillIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!bill || !autoSendOnOpen) return;
+    if (autoSentBillIdRef.current === bill.id) return;
+    autoSentBillIdRef.current = bill.id;
+
+    // Wait a tick for #ssgm-printable-invoice DOM to render, then auto-send PDF
+    const timer = setTimeout(() => {
+      void handleShareInvoiceFile('pdf', true);
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bill?.id, autoSendOnOpen]);
 
   if (!bill) return null;
 
@@ -119,10 +135,10 @@ export function BillDetailModal({
     document.body.removeChild(link);
   };
 
-  const handleShareInvoiceFile = async (format: 'png' | 'pdf') => {
+  const handleShareInvoiceFile = async (format: 'png' | 'pdf', isAuto = false) => {
     if (!invoiceRef.current) return;
     setExporting(format);
-    setShareNote(null);
+    setShareNote(isAuto ? `Sending invoice PDF to ${bill.customerName}'s WhatsApp...` : null);
 
     const waUrl = getFarmerWhatsAppUrl();
 
@@ -186,13 +202,17 @@ export function BillDetailModal({
           }
 
           if (apiResp.status !== 501 && apiJson.error) {
-            setShareNote(`WhatsApp API: ${apiJson.error} (downloaded PDF locally instead)`);
-            triggerDownload(URL.createObjectURL(pdfBlob), `${baseName}.pdf`);
+            setShareNote(`WhatsApp API: ${apiJson.error}${isAuto ? '' : ' (downloaded PDF locally instead)'}`);
+            if (!isAuto) {
+              triggerDownload(URL.createObjectURL(pdfBlob), `${baseName}.pdf`);
+            }
             return;
           }
         } catch {
           // Local dev or network error -> fall back to download + WhatsApp redirect
         }
+
+        if (isAuto) return;
 
         const downloadUrl = URL.createObjectURL(pdfBlob);
         triggerDownload(downloadUrl, `${baseName}.pdf`);

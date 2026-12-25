@@ -71,6 +71,7 @@ function DistributorPOSInner() {
   const [historyFilter, setHistoryFilter] = useState<'All' | PaymentStatus>('All');
   const [historySearch, setHistorySearch] = useState('');
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
+  const [autoSendSelectedBill, setAutoSendSelectedBill] = useState(false);
 
   // Analytics Filters
   const [fyFilter, setFyFilter] = useState('FY 2026-27');
@@ -209,8 +210,9 @@ function DistributorPOSInner() {
       setCustomerMobile('');
       setLandAcres('');
       setPartialPaid('');
+      setAutoSendSelectedBill(true);
       setSelectedBill(created);
-      showToast(`Bill ${created.invoiceNo} saved to Supabase!`);
+      showToast(`Bill ${created.invoiceNo} saved! Sending PDF to WhatsApp...`);
     } catch (err) {
       showToast(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save bill');
     }
@@ -826,7 +828,10 @@ function DistributorPOSInner() {
               {filteredHistory.map((b) => (
                 <button
                   key={b.id}
-                  onClick={() => setSelectedBill(b)}
+                  onClick={() => {
+                    setAutoSendSelectedBill(false);
+                    setSelectedBill(b);
+                  }}
                   className="flex w-full items-center justify-between rounded-xl border border-emerald-900/50 bg-[#0d1e14] p-4 text-left transition hover:border-emerald-600/60"
                 >
                   <div>
@@ -1152,7 +1157,11 @@ function DistributorPOSInner() {
 
       <BillDetailModal
         bill={selectedBill}
-        onClose={() => setSelectedBill(null)}
+        autoSendOnOpen={autoSendSelectedBill}
+        onClose={() => {
+          setSelectedBill(null);
+          setAutoSendSelectedBill(false);
+        }}
         onMarkPaid={(id) => updateBillStatus(id, 'Paid')}
         onReturn={(id) => updateBillStatus(id, 'Returned')}
         onDelete={(id) => deleteBill(id)}
